@@ -18,6 +18,9 @@ sumi-syntax = { path = "crates/sumi-syntax" }
 sumi-document = { path = "crates/sumi-document" }
 sumi-config = { path = "crates/sumi-config" }
 
+# UI framework (docs/architecture.md#tech-stack): the only GPUI entry point
+gpui-kit = "=0.12.0"
+
 # Domain dependencies (see docs/architecture.md#tech-stack)
 ropey = { version = "=2.0.0-beta.1", features = ["metric_chars"] }
 unicode-segmentation = "1.13"
