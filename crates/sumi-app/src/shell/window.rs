@@ -4,8 +4,11 @@
 //! the application commands of that window.
 
 use crate::commands::{OpenRecent, Run, SetTheme};
+use crate::features::quick_open::{QuickOpen, QuickOpenEvent};
 use crate::features::safety::{DocSafety, SafetyEvent};
+use crate::features::sidebar::{DEFAULT_WIDTH, NARROW_WIDTH, Sidebar, SidebarEvent, SidebarTab};
 use crate::features::status_bar::StatusBar;
+use crate::features::workspace::Workspace;
 use crate::session::DocSession;
 use crate::shell::state::AppState;
 use gpui_kit::component::menu::AppMenuBar;
@@ -22,6 +25,11 @@ pub struct SumiWindow {
     menu_bar: Option<Entity<AppMenuBar>>,
     status_bar: Entity<StatusBar>,
     safety: (Entity<DocSafety>, Subscription),
+    workspace: Entity<Workspace>,
+    sidebar: Entity<Sidebar>,
+    show_sidebar: bool,
+    sidebar_width: f32,
+    quick_open: Option<(Entity<QuickOpen>, Subscription)>,
     show_status_bar: bool,
     _subscriptions: Vec<Subscription>,
 }
@@ -35,17 +43,43 @@ impl SumiWindow {
         let status_bar = cx.new(|cx| StatusBar::new(editor.clone(), cx));
         let menu_bar = (!cfg!(target_os = "macos")).then(|| AppMenuBar::new(cx));
         let safety = Self::new_safety(&editor, window, cx);
+        let workspace = cx.new(|_| Workspace::new());
+        let sidebar = cx.new(|cx| Sidebar::new(editor.clone(), workspace.clone(), cx));
+        let sidebar_width = if width <= 1000. {
+            NARROW_WIDTH
+        } else {
+            DEFAULT_WIDTH
+        };
         let subs = vec![
             cx.subscribe_in(&editor, window, |this, _, ev: &EditorEvent, window, cx| {
                 this.on_editor_event(ev, window, cx);
             }),
             cx.observe_window_bounds(window, |this, window, cx| this.refresh_style(window, cx)),
+            cx.subscribe_in(
+                &sidebar,
+                window,
+                |this, _, ev: &SidebarEvent, window, cx| match ev {
+                    SidebarEvent::Open(path) => this.switch_to(path.clone(), window, cx),
+                    SidebarEvent::JumpTo(at) => {
+                        let at = *at;
+                        this.editor.update(cx, |e, cx| {
+                            e.select(sumi_document::Selection::caret(at), cx);
+                        });
+                        this.focus_editor(window, cx);
+                    }
+                },
+            ),
         ];
         let this = Self {
             editor,
             menu_bar,
             status_bar,
             safety,
+            workspace,
+            sidebar,
+            show_sidebar: false,
+            sidebar_width,
+            quick_open: None,
             show_status_bar: true,
             _subscriptions: subs,
         };
@@ -87,6 +121,8 @@ impl SumiWindow {
         self.status_bar
             .update(cx, |s, cx| s.set_editor(editor.clone(), cx));
         self.safety = Self::new_safety(&editor, window, cx);
+        self.sidebar
+            .update(cx, |s, cx| s.set_editor(editor.clone(), cx));
         self.editor = editor;
         self.update_title(window, cx);
         self.focus_editor(window, cx);
@@ -219,6 +255,22 @@ impl SumiWindow {
                 cx.notify();
             }
             "view.fullscreen" => window.toggle_fullscreen(),
+            "view.toggle_sidebar" => {
+                self.show_sidebar = !self.show_sidebar;
+                cx.notify();
+            }
+            "view.outline" | "view.file_tree" => {
+                let tab = if id == "view.outline" {
+                    SidebarTab::Outline
+                } else {
+                    SidebarTab::Files
+                };
+                self.show_sidebar = true;
+                self.sidebar.update(cx, |s, cx| s.set_tab(tab, cx));
+                cx.notify();
+            }
+            "file.open_folder" => self.prompt_open_folder(window, cx),
+            "file.quick_open" => self.open_quick_open(window, cx),
             _ => {}
         }
     }
@@ -269,6 +321,134 @@ impl SumiWindow {
         window.defer(cx, move |window, cx| {
             crate::bootstrap::set_theme(&id, window, cx)
         });
+    }
+
+    /// Opens `dir` as this window's workspace and shows the Files page.
+    pub fn open_folder(&mut self, dir: PathBuf, cx: &mut Context<'_, Self>) {
+        cx.update_global::<AppState, _>(|s, _| {
+            if s.recent
+                .record(sumi_workspace::RecentKind::Folder, &dir)
+                .unwrap_or(false)
+            {
+                s.save_recent();
+            }
+        });
+        self.workspace.update(cx, |w, cx| w.open(dir, cx));
+        if let Some(path) = self.path(cx) {
+            self.workspace.update(cx, |w, cx| w.reveal(&path, cx));
+        }
+        self.show_sidebar = true;
+        self.sidebar
+            .update(cx, |s, cx| s.set_tab(SidebarTab::Files, cx));
+        cx.notify();
+    }
+
+    fn prompt_open_folder(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) {
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: None,
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(mut paths))) = paths.await
+                && let Some(dir) = paths.pop()
+            {
+                this.update(cx, |this, cx| this.open_folder(dir, cx)).ok();
+            }
+        })
+        .detach();
+    }
+
+    /// Quick Open over the workspace documents and recent files.
+    fn open_quick_open(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let ws = self.workspace.read(cx);
+        let root = ws.root().map(Path::to_path_buf);
+        let documents = ws.documents();
+        let recent = cx.update_global::<AppState, _>(|s, _| s.recent_files());
+        let panel = cx.new(|cx| QuickOpen::new(root, documents, recent, window, cx));
+        let sub = cx.subscribe_in(
+            &panel,
+            window,
+            |this, _, ev: &QuickOpenEvent, window, cx| {
+                this.quick_open = None;
+                match ev {
+                    QuickOpenEvent::Open(path) => this.switch_to(path.clone(), window, cx),
+                    QuickOpenEvent::Dismiss => this.focus_editor(window, cx),
+                }
+                cx.notify();
+            },
+        );
+        panel.update(cx, |p, cx| p.focus(window, cx));
+        self.quick_open = Some((panel, sub));
+        cx.notify();
+    }
+
+    /// Shows another file in this window (sidebar, Quick Open): unsaved
+    /// changes are saved without asking when "save when switching" applies
+    /// (forced on with autosave), otherwise the user is asked first
+    /// (`docs/design/workspace.md#autosave`).
+    pub fn switch_to(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.path(cx).as_deref() == Some(path.as_path()) {
+            self.focus_editor(window, cx);
+            return;
+        }
+        self.editor.update(cx, |e, cx| e.commit_surface(cx));
+        let handle = window.window_handle();
+        let open = move |cx: &mut App| crate::bootstrap::open_in_window(&path, handle, cx);
+        if !self.editor.read(cx).document().is_dirty() || self.is_pristine(cx) {
+            self.settle_draft(cx);
+            cx.defer(open);
+            return;
+        }
+        let save_silently = sumi_persist::save_on_switch(&AppState::get(cx).prefs);
+        if save_silently && self.path(cx).is_some() {
+            if self.write(None, window, cx) {
+                self.settle_draft(cx);
+                cx.defer(open);
+            }
+            return;
+        }
+        let name = self.display_name(cx);
+        let msg = t!("dialog.save_changes", name = name).to_string();
+        let detail = t!("dialog.save_detail").to_string();
+        let save = t!("dialog.save").to_string();
+        let dont = t!("dialog.dont_save").to_string();
+        let cancel = t!("dialog.cancel").to_string();
+        let answer = window.prompt(
+            PromptLevel::Warning,
+            &msg,
+            Some(&detail),
+            &[save.as_str(), dont.as_str(), cancel.as_str()],
+            cx,
+        );
+        cx.spawn_in(window, async move |this, cx| {
+            let choice = answer.await;
+            this.update_in(cx, |this, window, cx| match choice {
+                Ok(0) if this.path(cx).is_some() => {
+                    if this.write(None, window, cx) {
+                        this.settle_draft(cx);
+                        cx.defer(open);
+                    }
+                }
+                Ok(0) => this.save(true, window, cx),
+                Ok(1) => {
+                    this.settle_draft(cx);
+                    cx.defer(open);
+                }
+                _ => {}
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn settle_draft(&mut self, cx: &mut Context<'_, Self>) {
+        let state = AppState::get(cx);
+        if let Some(drafts) = state.drafts.clone() {
+            let meta = state.draft_meta();
+            self.with_session(cx, |s| sumi_persist::settle_draft(&drafts, s, &meta));
+        }
     }
 
     fn prompt_open(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
@@ -432,11 +612,7 @@ impl SumiWindow {
     /// Removes the draft of a clean document, keeps it otherwise, then
     /// closes the window.
     fn settle_and_close(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
-        let state = AppState::get(cx);
-        if let Some(drafts) = state.drafts.clone() {
-            let meta = state.draft_meta();
-            self.with_session(cx, |s| sumi_persist::settle_draft(&drafts, s, &meta));
-        }
+        self.settle_draft(cx);
         window.remove_window();
     }
 }
@@ -491,12 +667,13 @@ fn document_command(id: &str) -> Option<Command> {
 }
 
 impl Render for SumiWindow {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let theme = &AppState::get(cx).theme;
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let theme = AppState::get(cx).theme.clone();
         let bg = crate::theme::hsla(theme.colors.background);
         let fg = crate::theme::hsla(theme.colors.foreground);
         let mut root = div()
             .id("sumi-window")
+            .relative()
             .size_full()
             .flex()
             .flex_col()
@@ -509,9 +686,44 @@ impl Render for SumiWindow {
             // The drawn menu bar (A9) fills its parent, so it gets a fixed row.
             root = root.child(div().flex_none().w_full().h(px(30.)).child(bar.clone()));
         }
-        root = root.child(div().flex_1().min_h_0().child(self.editor.clone()));
+        // Sidebar on the left; content viewport and status bar on the right
+        // (`docs/design/interface.md#region-composition`). The sidebar never
+        // becomes an overlay and is hidden in Source Code Mode and when the
+        // window is 500 px wide or less.
+        let narrow = f32::from(window.viewport_size().width) <= 500.;
+        let source = self.editor.read(cx).mode() == Mode::Source;
+        let mut columns = div().flex().flex_row().flex_1().min_h_0();
+        if self.show_sidebar && !narrow && !source {
+            columns = columns.child(
+                div()
+                    .flex_none()
+                    .h_full()
+                    .w(px(self.sidebar_width))
+                    .border_r_1()
+                    .border_color(crate::theme::hsla(theme.colors.border))
+                    .child(self.sidebar.clone()),
+            );
+        }
+        let mut right = div().flex().flex_col().flex_1().min_w_0().h_full();
+        right = right.child(div().flex_1().min_h_0().child(self.editor.clone()));
         if self.show_status_bar {
-            root = root.child(div().flex_none().w_full().child(self.status_bar.clone()));
+            right = right.child(div().flex_none().w_full().child(self.status_bar.clone()));
+        }
+        root = root.child(columns.child(right));
+        // Quick Open: centered in the window at the top of the content
+        // viewport; toggling the sidebar does not move it.
+        if let Some((panel, _)) = &self.quick_open {
+            let top = if self.menu_bar.is_some() { 30. } else { 0. };
+            root = root.child(
+                div()
+                    .absolute()
+                    .top(px(top + 8.))
+                    .left_0()
+                    .right_0()
+                    .flex()
+                    .justify_center()
+                    .child(panel.clone()),
+            );
         }
         root
     }

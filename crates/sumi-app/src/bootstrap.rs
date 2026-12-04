@@ -190,14 +190,23 @@ fn listen_for_launches(primary: sumi_host::PrimaryInstance, cx: &mut App) {
 /// Opens what a launch asked for: its paths, or one blank untitled
 /// document (`docs/design/product.md#launch-arguments-file-associations`).
 pub fn handle_launch(req: &LaunchRequest, cx: &mut App) {
-    // Folders become workspaces in 0.0.3; until then only files open.
-    let files: Vec<_> = req.paths.iter().filter(|p| !p.is_dir()).collect();
-    if files.is_empty() {
+    let (folders, files): (Vec<_>, Vec<_>) = req.paths.iter().partition(|p| p.is_dir());
+    if files.is_empty() && folders.is_empty() {
         open_untitled(cx);
         return;
     }
     for p in files {
         open_path(p, None, cx);
+    }
+    // Each folder opens as the workspace of a new window.
+    for dir in folders {
+        open_untitled(cx);
+        let dir = dir.clone();
+        if let Some((_, view)) = AppState::get(cx).windows.last().cloned()
+            && let Some(view) = view.upgrade()
+        {
+            view.update(cx, |v, cx| v.open_folder(dir, cx));
+        }
     }
 }
 
@@ -262,6 +271,16 @@ fn window_with_path(path: &Path, cx: &mut App) -> Option<AnyWindowHandle> {
 /// loads it into `prefer` when that window holds a pristine untitled
 /// document, else into a new window (`docs/design/workspace.md#window-model`).
 pub fn open_path(path: &Path, prefer: Option<AnyWindowHandle>, cx: &mut App) {
+    open_path_with(path, prefer, false, cx);
+}
+
+/// Opens a file in `window`, replacing its document (sidebar, Quick Open);
+/// the caller has already settled the current document.
+pub fn open_in_window(path: &Path, window: AnyWindowHandle, cx: &mut App) {
+    open_path_with(path, Some(window), true, cx);
+}
+
+fn open_path_with(path: &Path, prefer: Option<AnyWindowHandle>, replace: bool, cx: &mut App) {
     if let Some(handle) = window_with_path(path, cx) {
         let _ = handle.update(cx, |_, window, _| window.activate_window());
         return;
@@ -313,7 +332,7 @@ pub fn open_path(path: &Path, prefer: Option<AnyWindowHandle>, cx: &mut App) {
             .iter()
             .find(|(w, _)| *w == h)
             .and_then(|(_, v)| v.upgrade())?;
-        view.read(cx).is_pristine(cx).then_some((h, view))
+        (replace || view.read(cx).is_pristine(cx)).then_some((h, view))
     });
     match target {
         Some((handle, view)) => {

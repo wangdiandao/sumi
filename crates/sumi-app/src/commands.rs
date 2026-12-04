@@ -29,7 +29,9 @@ const FILE: &[&str] = &[
     "file.new",
     "file.new_window",
     "file.open",
+    "file.open_folder",
     "|recent",
+    "file.quick_open",
     "-",
     "file.save",
     "file.save_as",
@@ -96,6 +98,10 @@ const FORMAT: &[&str] = &[
     "format.clear",
 ];
 const VIEW: &[&str] = &[
+    "view.toggle_sidebar",
+    "view.outline",
+    "view.file_tree",
+    "-",
     "view.source_mode",
     "-",
     "view.status_bar",
