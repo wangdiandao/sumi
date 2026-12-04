@@ -3329,6 +3329,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "grep-matcher"
+version = "0.1.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2749f3ee57cd8e3ec525b1e7767303128ee83bd19b3ea2e878e3be793f6484c3"
+dependencies = [
+ "memchr",
+]
+
+[[package]]
+name = "grep-searcher"
+version = "0.1.18"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "10863a5777b86c61ef2b19bd5f34b9983d5093af1758c7f88036e88c3134bf28"
+dependencies = [
+ "bstr",
+ "encoding_rs",
+ "encoding_rs_io",
+ "grep-matcher",
+ "log",
+ "memchr",
+ "memmap2",
+]
+
+[[package]]
 name = "h2"
 version = "0.4.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7075,8 +7099,13 @@ dependencies = [
 name = "sumi-workspace"
 version = "0.0.1"
 dependencies = [
+ "fancy-regex",
+ "grep-matcher",
+ "grep-searcher",
+ "ignore",
  "pretty_assertions",
  "serde_json",
+ "sumi-text",
  "tempfile",
  "thiserror 2.0.21",
 ]

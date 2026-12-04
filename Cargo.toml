@@ -46,6 +46,9 @@ emojis = "0.9"
 rust-i18n = "4.2"
 sys-locale = "0.3"
 interprocess = "2.4"
+ignore = "0.4"
+grep-searcher = "0.1"
+grep-matcher = "0.1"
 
 [workspace.lints.rust]
 unsafe_code = "deny"
