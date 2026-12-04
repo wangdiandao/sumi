@@ -221,7 +221,7 @@ Done means users can open, edit, render, manage, recover, and export Markdown do
 
 Windows uses a standard installer/uninstaller (the installation directory contains the uninstaller), which can associate Markdown files during installation; uninstalling does not delete user documents. The `resources` directory under the installation directory is replaced or deleted on update/uninstall; user files MUST NOT be placed in it.
 
-The user data directory (`%APPDATA%\<app name>` on Windows) contains: Preferences, `conf/conf.user.json`, `themes/` (user themes and user theme override files), drafts and backups, the pasted-image cache, the spelling user dictionary, downloaded dictionaries, and upload tools.
+The user data directory (`%APPDATA%\<app name>` on Windows) contains: Preferences, `conf/conf.user.json`, `themes/` (user themes and user theme override files), drafts and backups, the pasted-image cache, the spelling user dictionary, downloaded dictionaries, upload tools, and recent records (`recent.json`).
 
 > **Stack adaptation (A1):** User styles in `themes/` are JSON theme override files (`base.user.json`, `<theme-id>.user.json`) replacing user.css; see [system architecture · A1](../architecture.md#a1).
 

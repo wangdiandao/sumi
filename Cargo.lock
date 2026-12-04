@@ -435,6 +435,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "sumi-workspace"
+version = "0.0.1"
+dependencies = [
+ "pretty_assertions",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "syn"
 version = "3.0.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"

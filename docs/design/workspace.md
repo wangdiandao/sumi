@@ -147,6 +147,10 @@ The folder menu at the bottom of the sidebar offers sorting: by folder, natural,
 
 "Record recently used files and folders" is on by default; the "Clear recently used files and folders" button clears the records. The File menu's "Open Recent" lists the records and also provides "Reopen Closed File" (Primary+Shift+T) and "Clear Items".
 
+Recent records are two separate lists, recent files and recent folders, each ordered most recently used first, holding at most 50 files and 20 folders; when a list is full the oldest entry is dropped. A file is recorded after it is successfully opened by any entry point (Open, Open Recent, Quick Open, the sidebar, launch arguments, dragging in) or after Save As / the first save of an untitled document writes it to a new path; a folder is recorded after it successfully becomes the workspace root. Untitled documents and failed opens are never recorded. Recording an entry that already exists moves it to the top instead of duplicating it. Path identity uses the absolute, lexically normalized path (`.` and `..` resolved, no trailing separator, symbolic links not resolved); on Windows and macOS it is compared case-insensitively, on Linux case-sensitively, and the most recently recorded spelling is the one displayed.
+
+When recording is off, no new entries are added but existing ones are kept until cleared; "Clear Items" and the Preferences "Clear" button empty both lists. Before a list is presented, entries whose target no longer exists are removed; opening an entry whose target has gone shows the open failure and removes that entry. The lists are stored in `recent.json` in the user data directory; an unreadable or invalid file yields empty lists without failing startup, and invalid entries are skipped individually. Recent records are independent of [Startup restoration](product.md#startup-restoration): the last closed files and folder are kept in session state and are not affected by clearing or turning off recent records. The host layer may present the recent files list in platform entry points such as the Windows jump list.
+
 <a id="file-watching"></a>
 
 ### 3.5 File watching

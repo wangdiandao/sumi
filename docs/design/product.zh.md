@@ -221,7 +221,7 @@ Sumi 是跨平台、高性能、轻量的即时预览 Markdown 编辑器。主�
 
 Windows使用标准安装/卸载程序（安装目录含卸载程序），安装时可关联Markdown文件；卸载不删除用户文档。安装目录下的`resources`在更新/卸载时被替换或删除，用户文件不得放在其中。
 
-用户数据目录（Windows为`%APPDATA%\<应用名>`）包含：偏好设置、`conf/conf.user.json`、`themes/`（用户主题与用户主题覆盖文件）、草稿与备份、粘贴图片缓存、拼写用户词典、下载的词典和上传工具。
+用户数据目录（Windows为`%APPDATA%\<应用名>`）包含：偏好设置、`conf/conf.user.json`、`themes/`（用户主题与用户主题覆盖文件）、草稿与备份、粘贴图片缓存、拼写用户词典、下载的词典、上传工具和最近记录（`recent.json`）。
 
 > **技术栈适配（A1）**：`themes/` 中的用户样式为 JSON 主题覆盖文件（`base.user.json`、`<theme-id>.user.json`），取代 user.css，详见[系统架构 · A1](../architecture.zh.md#a1)。
 

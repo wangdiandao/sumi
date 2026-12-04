@@ -38,10 +38,16 @@ impl AppDirs {
         self.root.join("preferences.json")
     }
 
-    /// Window/session state (sidebar, window bounds, recent files).
+    /// Window/session state (sidebar, window bounds, last closed files and folder).
     #[must_use]
     pub fn state(&self) -> PathBuf {
         self.root.join("state.json")
+    }
+
+    /// Recent files and folders (`docs/design/workspace.md#sorting-recent-records`).
+    #[must_use]
+    pub fn recent_items(&self) -> PathBuf {
+        self.root.join("recent.json")
     }
 
     /// Advanced configuration.
