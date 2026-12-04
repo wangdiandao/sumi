@@ -17,6 +17,7 @@ sumi-text = { path = "crates/sumi-text" }
 sumi-syntax = { path = "crates/sumi-syntax" }
 sumi-document = { path = "crates/sumi-document" }
 sumi-config = { path = "crates/sumi-config" }
+sumi-render = { path = "crates/sumi-render" }
 
 # UI framework (docs/architecture.md#tech-stack): the only GPUI entry point
 gpui-kit = "=0.12.0"
@@ -39,6 +40,10 @@ sha2 = "0.11"
 pretty_assertions = "1"
 emojis = "0.9"
 interprocess = "2.4"
+html5ever = "0.40"
+# Same versions and features as the gpui-component highlighter (docs/architecture.md#a5)
+syntect = { version = "5.3", default-features = false, features = ["parsing", "default-syntaxes", "regex-fancy"] }
+two-face = { version = "0.4.5", default-features = false, features = ["syntect-fancy"] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"
