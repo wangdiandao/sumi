@@ -472,6 +472,25 @@ impl Editor {
         }
     }
 
+    /// The session was changed outside the editor (reload from disk,
+    /// autosave): refresh both surfaces from the document.
+    pub fn document_changed(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.composition = None;
+        if let Some((state, _)) = &self.source {
+            let text = self.doc.text().to_owned();
+            let caret = self
+                .doc
+                .indexed()
+                .to_byte(self.doc.selection().focus.min(self.doc.len()));
+            state.update(cx, |s, cx| {
+                s.set_value(text, window, cx);
+                s.set_selected_range(caret..caret, cx);
+            });
+        }
+        self.cache = None;
+        self.edited(cx);
+    }
+
     fn after(&mut self, outcome: &Outcome, cx: &mut Context<'_, Self>) {
         match outcome {
             Outcome::Committed(_) => self.edited(cx),

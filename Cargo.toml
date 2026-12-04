@@ -46,6 +46,7 @@ pretty_assertions = "1"
 emojis = "0.9"
 rust-i18n = "4.2"
 sys-locale = "0.3"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 interprocess = "2.4"
 ignore = "0.4"
 notify = "9"
@@ -54,6 +55,8 @@ zip = { version = "9", default-features = false, features = ["deflate-flate2-zli
 grep-searcher = "0.1"
 grep-matcher = "0.1"
 ureq = { version = "3.5", default-features = false, features = ["rustls"] }
+spellbook = "0.4"
+whatlang = "0.18"
 # Diagrams: only the Mermaid families listed in docs/design/rendering.md#syntax-entry-points-supported-set
 merman = { version = "0.11", default-features = false, features = [
     "svg",

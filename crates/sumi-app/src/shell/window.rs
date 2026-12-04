@@ -4,6 +4,7 @@
 //! the application commands of that window.
 
 use crate::commands::{OpenRecent, Run, SetTheme};
+use crate::features::safety::{DocSafety, SafetyEvent};
 use crate::features::status_bar::StatusBar;
 use crate::session::DocSession;
 use crate::shell::state::AppState;
@@ -20,6 +21,7 @@ pub struct SumiWindow {
     editor: Entity<Editor>,
     menu_bar: Option<Entity<AppMenuBar>>,
     status_bar: Entity<StatusBar>,
+    safety: (Entity<DocSafety>, Subscription),
     show_status_bar: bool,
     _subscriptions: Vec<Subscription>,
 }
@@ -32,6 +34,7 @@ impl SumiWindow {
         let editor = cx.new(|cx| Editor::new(DocSession(session), style, cx));
         let status_bar = cx.new(|cx| StatusBar::new(editor.clone(), cx));
         let menu_bar = (!cfg!(target_os = "macos")).then(|| AppMenuBar::new(cx));
+        let safety = Self::new_safety(&editor, window, cx);
         let subs = vec![
             cx.subscribe_in(&editor, window, |this, _, ev: &EditorEvent, window, cx| {
                 this.on_editor_event(ev, window, cx);
@@ -42,16 +45,12 @@ impl SumiWindow {
             editor,
             menu_bar,
             status_bar,
+            safety,
             show_status_bar: true,
             _subscriptions: subs,
         };
         this.update_title(window, cx);
         this
-    }
-
-    /// The editor of this window.
-    pub fn editor(&self) -> &Entity<Editor> {
-        &self.editor
     }
 
     /// Focuses the editor.
@@ -87,10 +86,46 @@ impl SumiWindow {
             });
         self.status_bar
             .update(cx, |s, cx| s.set_editor(editor.clone(), cx));
+        self.safety = Self::new_safety(&editor, window, cx);
         self.editor = editor;
         self.update_title(window, cx);
         self.focus_editor(window, cx);
         cx.notify();
+    }
+
+    fn new_safety(
+        editor: &Entity<Editor>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> (Entity<DocSafety>, Subscription) {
+        let editor = editor.clone();
+        let safety = cx.new(|cx| DocSafety::new(editor, window, cx));
+        let sub = cx.subscribe_in(
+            &safety,
+            window,
+            |this, _, ev: &SafetyEvent, window, cx| match ev {
+                SafetyEvent::Saved => {
+                    if let Some(p) = this.path(cx) {
+                        cx.update_global::<AppState, _>(|s, _| s.record_recent(&p));
+                        cx.defer(crate::bootstrap::refresh_menus);
+                    }
+                    this.update_title(window, cx);
+                    cx.notify();
+                }
+                SafetyEvent::SaveFailed(detail) => {
+                    let msg = t!("error.autosave_failed", name = this.display_name(cx)).to_string();
+                    let ok = t!("dialog.ok").to_string();
+                    drop(window.prompt(
+                        PromptLevel::Warning,
+                        &msg,
+                        Some(detail),
+                        &[ok.as_str()],
+                        cx,
+                    ));
+                }
+            },
+        );
+        (safety, sub)
     }
 
     /// Rebuilds menus after recent items or themes changed.
@@ -156,6 +191,12 @@ impl SumiWindow {
             "file.save" => self.after_composition(window, cx, |t, w, c| t.save(false, w, c)),
             "file.save_as" => self.after_composition(window, cx, |t, w, c| t.save(true, w, c)),
             "file.close" => self.after_composition(window, cx, Self::request_close),
+            "file.reload" => {
+                let safety = self.safety.0.clone();
+                self.after_composition(window, cx, move |_, w, c| {
+                    safety.update(c, |s, c| s.reload_from_disk(w, c));
+                });
+            }
             "file.clear_recent" => {
                 cx.update_global::<AppState, _>(|s, _| {
                     s.recent.clear();
@@ -299,6 +340,7 @@ impl SumiWindow {
         });
         match result {
             Ok(()) => {
+                self.safety.0.update(cx, |s, cx| s.saved(cx));
                 if let Some(p) = self.path(cx) {
                     cx.update_global::<AppState, _>(|s, _| s.record_recent(&p));
                     // App-wide refreshes touch every window, this one included,
@@ -327,11 +369,14 @@ impl SumiWindow {
     }
 
     /// Close with the unsaved-changes prompt
-    /// (`docs/design/workspace.md#saving-autosave-recovery-external-conflicts`).
+    /// (`docs/design/workspace.md#close-quit`): a clean or never-edited
+    /// document closes directly; "Don't Save" leaves the file alone but
+    /// keeps the draft for "Recover Unsaved Drafts".
     pub fn request_close(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.editor.update(cx, |e, cx| e.commit_surface(cx));
-        if !self.editor.read(cx).document().is_dirty() {
-            window.remove_window();
+        let decision = self.with_session(cx, |s| sumi_persist::close_decision(s, false));
+        if decision != Some(sumi_persist::CloseDecision::AskSave) {
+            self.settle_and_close(window, cx);
             return;
         }
         let name = self.display_name(cx);
@@ -353,7 +398,8 @@ impl SumiWindow {
                     let has_path = this.path(cx).is_some();
                     if has_path {
                         if this.write(None, window, cx) {
-                            window.remove_window();
+                            // New edits during the save ask again (F16).
+                            this.request_close(window, cx);
                         }
                     } else {
                         this.save(true, window, cx);
@@ -362,12 +408,36 @@ impl SumiWindow {
                 .ok();
             }
             Ok(1) => {
-                this.update_in(cx, |_, window, _| window.remove_window())
+                this.update_in(cx, |this, window, cx| this.settle_and_close(window, cx))
                     .ok();
             }
             _ => {}
         })
         .detach();
+    }
+
+    fn with_session<R>(
+        &self,
+        cx: &mut App,
+        f: impl FnOnce(&mut sumi_persist::Session) -> R,
+    ) -> Option<R> {
+        self.editor.update(cx, |e, _| {
+            e.host_mut()
+                .as_any_mut()
+                .downcast_mut::<DocSession>()
+                .map(|s| f(&mut s.0))
+        })
+    }
+
+    /// Removes the draft of a clean document, keeps it otherwise, then
+    /// closes the window.
+    fn settle_and_close(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let state = AppState::get(cx);
+        if let Some(drafts) = state.drafts.clone() {
+            let meta = state.draft_meta();
+            self.with_session(cx, |s| sumi_persist::settle_draft(&drafts, s, &meta));
+        }
+        window.remove_window();
     }
 }
 

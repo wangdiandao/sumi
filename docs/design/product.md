@@ -134,7 +134,7 @@ Internal component composition and algorithms may be chosen freely within the st
 
 > **Stack adaptation (A9):** The Classic style keeps the native system title bar and draws the menu bar below it with gpui-component `AppMenuBar` (macOS uses a native app menu built from the same command table); the Unibody custom title area uses gpui-component `TitleBar`; see [system architecture · A9](../architecture.md#a9).
 
-> **Stack adaptation (A8):** Spell check uses `spellbook` (pure Rust, Hunspell-compatible), with the en_US dictionary bundled and other `.aff`/`.dic` dictionaries downloaded on demand; see [system architecture · A8](../architecture.md#a8).
+> **Stack adaptation (A8):** Spell check uses `spellbook` (pure Rust, Hunspell-compatible), with the en_US and en_GB dictionaries bundled and other `.aff`/`.dic` dictionaries downloaded on demand; see [system architecture · A8](../architecture.md#a8).
 
 > **Stack adaptation (A1):** "Custom styles" refers to the user theme override files `themes/base.user.json` and `themes/<theme-id>.user.json` (replacing user.css); see [system architecture · A1](../architecture.md#a1).
 

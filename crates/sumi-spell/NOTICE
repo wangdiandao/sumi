@@ -1,0 +1,22 @@
+sumi-spell
+Copyright 2026 The Sumi contributors
+Licensed under the Apache License, Version 2.0 (see LICENSE at the repository root).
+
+This crate bundles third-party dictionary data:
+
+  dictionaries/en-US/en_US.aff, dictionaries/en-US/en_US.dic
+  dictionaries/en-GB/en_GB.aff, dictionaries/en-GB/en_GB.dic
+
+    en_US and en_GB-ise Hunspell dictionaries, version 2020.12.07, derived
+    from SCOWL (http://wordlist.aspell.net), size 60. Copyright 2000-2018 by
+    Kevin Atkinson and the other copyright holders listed in the license
+    files; the affix file derives from Geoff Kuenning's Ispell (BSD license).
+    Obtained unmodified as index.aff / index.dic from
+    https://github.com/wooorm/dictionaries (dictionaries/en and
+    dictionaries/en-GB) at commit 8cfea406b505e4d7df52d5a19bce525df98c54ab.
+    The complete copyright and permission notices are in
+    dictionaries/en-US/LICENSE and dictionaries/en-GB/LICENSE.
+
+Dictionaries for other languages are not distributed with Sumi; they are
+downloaded on demand from the same repository together with their license
+files (see src/catalog.rs for each dictionary's license).
