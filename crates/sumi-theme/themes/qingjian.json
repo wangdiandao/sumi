@@ -1,0 +1,69 @@
+{
+  // Clean (清简): the default light theme (docs/design/interface.md#five-built-themes).
+  "name": "Clean",
+  "mode": "light",
+  "colors": {
+    "background": "#ffffff",
+    "foreground": "#333333",
+    "muted.foreground": "#777777",
+    "border": "#eeeeee",
+    "link": "#4183c4",
+    "primary.background": "#4183c4",
+    "primary.foreground": "#ffffff",
+    "sidebar.background": "#fafafa",
+    "sidebar.foreground": "#333333",
+    "list.active.background": "#e6eef8",
+    "list.active.border": "#4183c4",
+    "list.hover.background": "#f0f0f0",
+    "markup.foreground": "#aaaaaa",
+    "selection.background": "#b5d6fc",
+    "code.background": "#f8f8f8",
+    "danger.background": "#d9534f",
+    "warning.background": "#e0a030",
+    "success.background": "#4caf50",
+    "focus.blurText": "#c8c8c8"
+  },
+  "fonts": {
+    "body": ["Open Sans", "Clear Sans", "Helvetica Neue", "Arial"],
+    // Headings use the body fonts, in bold.
+    "heading": null,
+    "monospace": ["Consolas", "Menlo", "DejaVu Sans Mono", "Courier New"]
+  },
+  "typography": {
+    "rootFontSize": 16,
+    "lineHeight": 1.6,
+    "codeFontSize": 0.9,
+    "bodyAlign": "left",
+    "headings": {
+      "h1": { "size": 2.25, "weight": 700, "align": "left", "italic": false, "divider": "full" },
+      "h2": { "size": 1.75, "weight": 700, "align": "left", "italic": false, "divider": "full" },
+      "h3": { "size": 1.5, "weight": 700, "align": "left", "italic": false, "divider": "none" },
+      "h4": { "size": 1.25, "weight": 700, "align": "left", "italic": false, "divider": "none" },
+      "h5": { "size": 1.0, "weight": 700, "align": "left", "italic": false, "divider": "none" },
+      "h6": { "size": 1.0, "weight": 700, "align": "left", "italic": false, "divider": "none" }
+    }
+  },
+  "layout": {
+    "bodyMaxWidth": 860,
+    "bodyMaxWidthBreakpoints": [
+      { "minWindowWidth": 1400, "maxWidth": 1024 },
+      { "minWindowWidth": 1800, "maxWidth": 1200 }
+    ],
+    "sidebar.width": 270,
+    "sidebar.narrowWidth": 240
+  },
+  "blocks": {
+    "blockquote.ruleWidth": 4,
+    "blockquote.italic": false,
+    "codeBlock.padding": 8,
+    "table.gridWidth": 1,
+    "hr.thickness": 1
+  },
+  "diagram": {
+    "mermaidTheme": "default",
+    "mermaidSequenceNumbers": false,
+    "mermaidFlowchartCurve": "basis",
+    "mermaidGantt": {},
+    "sequenceTheme": "simple"
+  }
+}

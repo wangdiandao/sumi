@@ -15,6 +15,7 @@ publish = false
 # Internal crates
 sumi-text = { path = "crates/sumi-text" }
 sumi-syntax = { path = "crates/sumi-syntax" }
+sumi-config = { path = "crates/sumi-config" }
 
 # Domain dependencies (see docs/architecture.md#tech-stack)
 ropey = { version = "=2.0.0-beta.1", features = ["metric_chars"] }

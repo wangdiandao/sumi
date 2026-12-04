@@ -476,6 +476,20 @@ impl Default for AppearancePrefs {
 
 impl Eq for AppearancePrefs {}
 
+impl AppearancePrefs {
+    /// The theme ID for the system appearance (`docs/design/interface.md#dark-mode`):
+    /// the dark-mode theme when "Use separate theme in dark mode" is on and
+    /// the system is dark, otherwise the selected theme.
+    #[must_use]
+    pub fn theme_for(&self, system_dark: bool) -> &str {
+        if system_dark && self.separate_dark_theme {
+            &self.dark_theme
+        } else {
+            &self.theme
+        }
+    }
+}
+
 /// "General" group.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]

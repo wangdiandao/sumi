@@ -435,6 +435,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "sumi-theme"
+version = "0.0.1"
+dependencies = [
+ "pretty_assertions",
+ "serde",
+ "serde_json",
+ "sumi-config",
+ "tempfile",
+]
+
+[[package]]
 name = "sumi-workspace"
 version = "0.0.1"
 dependencies = [
