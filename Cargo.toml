@@ -36,6 +36,10 @@ sha2 = "0.11"
 pretty_assertions = "1"
 emojis = "0.9"
 interprocess = "2.4"
+ignore = "0.4"
+notify = "9"
+trash = "5"
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

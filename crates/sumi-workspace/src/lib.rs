@@ -1,16 +1,64 @@
-//! Workspace services for Sumi.
+//! Workspace services for Sumi
+//! (`docs/design/workspace.md#file-library-workspace-file-system-operations`).
 //!
-//! This slice provides the recent files and folders model
-//! (`docs/design/workspace.md#sorting-recent-records`). The file tree, file list
-//! scanning, search, file watching and file operations arrive in later versions.
-//! The crate is headless: it never touches GPUI, and all file-system checks are
-//! injectable so the rules can be tested without a disk.
+//! - **File types and filtering**: Markdown extensions, containers, hidden
+//!   entries, excluded folders and the tree / list display modes
+//!   ([`EntryFilter`]).
+//! - **Scanning**: budgeted, resumable breadth-first scans
+//!   ([`WorkspaceScanner`], first batch 600 files / 4000 entries) feeding the
+//!   sidebar models [`FileTree`] and [`FileList`], sorted by [`SortOrder`].
+//! - **Watching**: [`WorkspaceWatcher`] (system recursive watching or polling)
+//!   and [`ChangeProcessor`] (re-stat, sequence numbers, own-save
+//!   de-duplication).
+//! - **File operations**: [`FileOps`] create / rename / duplicate / move /
+//!   trash / delete with one-step undo, and [`plan_move`] for tree drags.
+//! - **Containers**: `.textbundle` / `.textpack` reading and writing.
+//! - **Recent records**: [`RecentItems`]
+//!   (`docs/design/workspace.md#sorting-recent-records`).
+//!
+//! The crate is headless: it never touches GPUI.
 
+mod bundle;
+mod file_types;
+mod filter;
+mod fs_ops;
+mod list;
 mod path_identity;
 mod recent;
+mod scan;
+mod sort;
+mod tree;
+mod watch;
 
+pub use bundle::{
+    ASSETS_DIR, BODY_STEM, BundleError, ExtractedTextPack, INFO_JSON, clean_unreferenced_assets,
+    create_text_bundle, default_info, ensure_info, extract_textpack, find_body, repack_textpack,
+};
+pub use file_types::{
+    ContainerKind, EntryKind, FILE_LIST_MAX_BYTES, FILE_TOO_LARGE_BYTES, MARKDOWN_EXTENSIONS,
+    TEXTBUNDLE_EXTENSION, TEXTPACK_EXTENSION, classify_entry, container_kind,
+    is_markdown_extension, is_markdown_path, is_too_large, normalize_extension,
+};
+pub use filter::{
+    DisplayMode, EXCLUDED_DIRECTORY_NAMES, EntryFilter, FilterError, FilterView, is_hidden_name,
+};
+pub use fs_ops::{
+    FileOpError, FileOperation, FileOps, MovePlan, MoveSkip, NameError, NamePlatform, SystemTrash,
+    TrashBackend, plan_move, unique_name, validate_name, validate_name_for,
+};
+pub use list::{DEFAULT_MAX_FETCH_COUNT_ON_FILE_LIST, FileList};
 pub use path_identity::{PathCase, normalize_path, path_key};
 pub use recent::{
     MAX_RECENT_FILES, MAX_RECENT_FOLDERS, RECENT_SCHEMA_VERSION, RecentError, RecentItems,
     RecentKind, exists_on_disk,
+};
+pub use scan::{
+    EXCERPT_BYTES, EntryMeta, PathState, ScanBatch, ScanBudget, ScannedEntry, WorkspaceScanner,
+    read_excerpt, stat_path,
+};
+pub use sort::{SortFields, SortKey, SortOrder, name_cmp, natural_cmp};
+pub use tree::{ApplyOutcome, FileTree, TreeNode, TreeRow};
+pub use watch::{
+    ChangeProcessor, POLL_DEPTH, POLL_INTERVAL, RawBatch, WatchBackend, WatchChange, WatchError,
+    WorkspaceWatcher,
 };
