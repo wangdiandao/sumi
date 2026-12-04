@@ -237,7 +237,11 @@ fn f08_failed_replace_keeps_original_and_temp_copy() {
     assert!(s.document().is_dirty());
     let temps = temp_files(dir.path());
     assert_eq!(temps.len(), 1);
-    assert_eq!(err.kept_temp(), Some(temps[0].as_path()));
+    // The kept path is canonical (`/private/var` on macOS, long names on Windows).
+    assert_eq!(
+        err.kept_temp().and_then(Path::file_name),
+        temps[0].file_name()
+    );
     assert!(
         temps[0]
             .file_name()
