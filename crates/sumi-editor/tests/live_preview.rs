@@ -153,7 +153,9 @@ fn replace_all_in_source_mode_goes_through_the_code_editor(cx: &mut TestAppConte
 fn select_reveals_a_match(cx: &mut TestAppContext) {
     let (editor, vcx) = open(cx, "one\n\ntwo three\n");
     vcx.update(|_, cx| {
-        editor.update(cx, |e, cx| e.select(sumi_document::Selection::range(9, 14), cx));
+        editor.update(cx, |e, cx| {
+            e.select(sumi_document::Selection::range(9, 14), cx)
+        });
     });
     vcx.run_until_parked();
     let sel = vcx.update(|_, cx| editor.read(cx).selection());
