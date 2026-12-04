@@ -118,12 +118,7 @@ impl Effective {
     /// The theme for the current system appearance.
     #[must_use]
     pub fn theme_for(&self, system_dark: bool) -> &str {
-        let a = &self.prefs.appearance;
-        if system_dark && a.separate_dark_theme {
-            &a.dark_theme
-        } else {
-            &a.theme
-        }
+        self.prefs.appearance.theme_for(system_dark)
     }
 }
 
