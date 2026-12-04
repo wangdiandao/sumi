@@ -1,0 +1,24 @@
+[package]
+name = "sumi-render"
+description = "Sumi derived rendering: task scheduling, presentation cache, math, diagrams, HTML and code tokens"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+sumi-document.workspace = true
+sumi-syntax.workspace = true
+ratex-parser.workspace = true
+ratex-layout.workspace = true
+ratex-svg.workspace = true
+ratex-types.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+pretty_assertions.workspace = true
+
+[lints]
+workspace = true

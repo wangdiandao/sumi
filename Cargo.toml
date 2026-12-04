@@ -17,6 +17,7 @@ sumi-text = { path = "crates/sumi-text" }
 sumi-syntax = { path = "crates/sumi-syntax" }
 sumi-document = { path = "crates/sumi-document" }
 sumi-config = { path = "crates/sumi-config" }
+sumi-render = { path = "crates/sumi-render" }
 
 # UI framework (docs/architecture.md#tech-stack): the only GPUI entry point
 gpui-kit = "=0.12.0"
@@ -39,6 +40,10 @@ sha2 = "0.11"
 pretty_assertions = "1"
 emojis = "0.9"
 interprocess = "2.4"
+ratex-parser = "0.1.16"
+ratex-layout = "0.1.16"
+ratex-svg = { version = "0.1.16", features = ["embed-fonts"] }
+ratex-types = "0.1.16"
 
 [workspace.lints.rust]
 unsafe_code = "deny"
