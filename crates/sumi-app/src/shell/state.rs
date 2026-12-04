@@ -2,8 +2,10 @@
 
 use gpui_kit::{AnyWindowHandle, App, Global, WeakEntity};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Instant;
 use sumi_config::{AppDirs, Keymap, Preferences};
-use sumi_persist::Persistence;
+use sumi_persist::{DraftEntry, DraftStore, Persistence};
 use sumi_theme::{Theme, ThemeRegistry};
 use sumi_workspace::{RecentItems, RecentKind};
 
@@ -26,7 +28,12 @@ pub struct AppState {
     /// Shortcuts.
     pub keymap: Keymap,
     /// File access.
-    pub persistence: std::sync::Arc<Persistence>,
+    pub persistence: Arc<Persistence>,
+    /// Draft backups (`None` without a user data directory).
+    pub drafts: Option<Arc<DraftStore>>,
+    /// Drafts left by an abnormal exit, offered once after startup.
+    pub pending_recovery: Vec<DraftEntry>,
+    started: Instant,
     next_document: u64,
     /// Open windows.
     pub windows: Vec<(AnyWindowHandle, WeakEntity<SumiWindow>)>,
@@ -42,7 +49,12 @@ impl AppState {
         themes: ThemeRegistry,
         recent: RecentItems,
         keymap: Keymap,
+        drafts: Option<DraftStore>,
     ) -> Self {
+        let pending_recovery = drafts
+            .as_ref()
+            .map(DraftStore::recoverable)
+            .unwrap_or_default();
         let theme_id = themes.select(&prefs.appearance, false).to_owned();
         let theme = themes
             .get(&theme_id)
@@ -61,9 +73,30 @@ impl AppState {
             theme,
             recent,
             keymap,
-            persistence: std::sync::Arc::new(Persistence::new()),
+            persistence: Arc::new(Persistence::new()),
+            drafts: drafts.map(Arc::new),
+            pending_recovery,
+            started: Instant::now(),
             next_document: 1,
             windows: Vec::new(),
+        }
+    }
+
+    /// Monotonic milliseconds since launch (the clock of all scheduling).
+    pub fn now_ms(&self) -> u64 {
+        u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX)
+    }
+
+    /// Backup metadata for the current wall-clock time.
+    pub fn draft_meta(&self) -> sumi_persist::DraftMeta {
+        let now = chrono::Local::now();
+        sumi_persist::DraftMeta {
+            clock: sumi_persist::DraftClock {
+                unix_ms: now.timestamp_millis(),
+                utc_offset_minutes: now.offset().local_minus_utc() / 60,
+            },
+            scroll: sumi_persist::DraftScroll::default(),
+            untitled_name: rust_i18n::t!("app.untitled").to_string(),
         }
     }
 

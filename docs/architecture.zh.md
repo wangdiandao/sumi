@@ -67,6 +67,7 @@ Sumi（墨）是一款基于 **Rust** 与 **GPUI（经由 GPUI Kit：`gpui-base`
 | MathML | `pulldown-latex` | `0.8` | “复制为 MathML”的 TeX → MathML 转换（[A17](#a17)） |
 | macOS 平台桥接 | `objc2` / `objc2-foundation` | `0.6` / `0.3` | 系统文件版本（NSFileVersion）等 GPUI 未提供的 macOS 能力（[A18](#a18)） |
 | 哈希与原子写入 | `sha2` / `tempfile` / `directories` | `0.11` / `3` / `6` | 磁盘基线 hash、安装包校验、同目录临时文件 + 原子替换、用户数据目录 |
+| 本地时间 | `chrono`（GPUI 已依赖） | `0.4` | 草稿文件名（`日期-文件名.md`）所需的本地日期与时区偏移 |
 | 国际化 | `rust-i18n`、`sys-locale` | `4.2`、`0.3` | 界面文案本地化资源；默认“跟随系统”语言所需的系统界面语言检测 |
 | 观测 | `tracing` + `tracing-subscriber` + `tracing-appender` | `0.1` / `0.3` / `0.2` | 本地日志（不记录正文、凭据与剪贴板，[网络与隐私](design/quality.zh.md#network-privacy)） |
 | 外部转换器 | Pandoc（不随包分发，需 ≥ 2.0） | — | 导入与 Pandoc 格式导出，以参数方式调用 |

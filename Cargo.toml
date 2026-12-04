@@ -45,6 +45,7 @@ pretty_assertions = "1"
 emojis = "0.9"
 rust-i18n = "4.2"
 sys-locale = "0.3"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 interprocess = "2.4"
 ignore = "0.4"
 notify = "9"
