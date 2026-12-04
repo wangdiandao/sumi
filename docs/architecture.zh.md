@@ -272,7 +272,7 @@ crates/sumi-app/src/
 | <a id="a5"></a>A5 | CodeMirror（代码块、源代码模式） | `gpui-component` 代码编辑器输入组件；syntect + two-face 高亮覆盖约 110 种模式；tree-sitter 语法用于 Markdown 源码模式与语言感知缩进 | **偏差**：无 tree-sitter 语法的语言，“自动缩进”退化为沿用 / 调整上一行缩进 |
 | <a id="a6"></a>A6 | 浏览器 DOM 渲染原始 HTML，iframe、video、audio 嵌入播放 | 原生 GPUI HTML 安全子集渲染（规格允许的标签与属性，解析时清洗）；iframe、video、audio 显示占位卡片（来源地址 + “在外部打开”） | **偏差**：嵌入内容不在正文内播放。原因：WebView 在 Windows 上无法被 GPUI 场景裁剪或覆盖绘制 |
 | <a id="a7"></a>A7 | 浏览器打印引擎生成 PDF、打印与图像截图 | `parley` 无头分页排版 → `krilla` 写 PDF（可搜索文字、标题书签、元信息、纸张、页边距、页眉页脚变量、顶级标题分页）；打印 = 生成同一 PDF 并提交平台打印服务 / 系统打印对话框；图像导出栅格化同一排版结果；主题的打印样式改为主题 Token | 分页细节以 Sumi 排版引擎为准；配置字段与默认值不变 |
-| <a id="a8"></a>A8 | Chromium 内置 Hunspell 拼写检查 | `spellbook`（纯 Rust、Hunspell 词典兼容）；内置 en_US，其他词典按需下载；用户词典；`whatlang` 语言检测 | 无 |
+| <a id="a8"></a>A8 | Chromium 内置 Hunspell 拼写检查 | `spellbook`（纯 Rust、Hunspell 词典兼容）；内置 en_US 与 en_GB，其他词典按需下载；用户词典；`whatlang` 语言检测 | 无 |
 | <a id="a9"></a>A9 | Electron 原生菜单、系统滚动条、自绘标题区 | Windows / Linux 经典样式：系统标题栏 + `gpui-component` `AppMenuBar` 绘制的菜单栏（Alt 助记符、`autoHideMenuBar`）；macOS：由同一命令表生成原生应用菜单；一体化样式：`gpui-component` `TitleBar`；滚动条由 GPUI 绘制，位置不变 | 菜单语义、顺序与快捷键不变；经典样式的菜单栏绘制在客户区内，正文视口与侧栏上边界改为菜单栏下沿 |
 | <a id="a10"></a>A10 | Electron 多格式剪贴板 | GPUI 剪贴板处理纯文本与图片，`arboard` 处理 HTML 富文本格式；HTML → Markdown 经 `html5ever` 解析并清洗 | 无 |
 | <a id="a11"></a>A11 | 随包 `rg` 可执行文件、浏览器正则引擎 | ripgrep 库 crate（`ignore`、`grep-searcher`）进程内搜索，匹配器包装 `fancy-regex`；文档查找同样使用 `fancy-regex` | 正则合同（[正则合同](design/workspace.zh.md#regular-expression-contract)）不变 |

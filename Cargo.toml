@@ -53,6 +53,8 @@ zip = { version = "9", default-features = false, features = ["deflate-flate2-zli
 grep-searcher = "0.1"
 grep-matcher = "0.1"
 ureq = { version = "3.5", default-features = false, features = ["rustls"] }
+spellbook = "0.4"
+whatlang = "0.18"
 
 [workspace.lints.rust]
 unsafe_code = "deny"
