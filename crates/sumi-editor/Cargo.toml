@@ -1,0 +1,22 @@
+[package]
+name = "sumi-editor"
+description = "Sumi editing surfaces: Live Preview and Source Code Mode on GPUI"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+sumi-text.workspace = true
+sumi-syntax.workspace = true
+sumi-document.workspace = true
+gpui-kit = { workspace = true, features = ["tree-sitter-markdown", "tree-sitter-markdown-inline"] }
+
+[dev-dependencies]
+gpui-kit = { workspace = true, features = ["test-support"] }
+pretty_assertions.workspace = true
+
+[lints]
+workspace = true
