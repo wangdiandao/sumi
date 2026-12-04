@@ -1,0 +1,39 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+default-members = ["crates/*"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+repository = "https://github.com/wangdiandao/sumi"
+publish = false
+
+[workspace.dependencies]
+# Internal crates
+sumi-text = { path = "crates/sumi-text" }
+sumi-syntax = { path = "crates/sumi-syntax" }
+
+# Domain dependencies (see docs/architecture.md#tech-stack)
+ropey = { version = "=2.0.0-beta.1", features = ["metric_chars"] }
+unicode-segmentation = "1.13"
+pulldown-cmark = { version = "0.13", default-features = false }
+encoding_rs = "0.8"
+chardetng = "1.0"
+thiserror = "2"
+pretty_assertions = "1"
+emojis = "0.9"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+dbg_macro = "deny"
+todo = "deny"
+print_stdout = "warn"

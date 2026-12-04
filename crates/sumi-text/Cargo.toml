@@ -1,0 +1,22 @@
+[package]
+name = "sumi-text"
+description = "Rope text buffer, line endings, encodings and grapheme boundaries for Sumi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+ropey.workspace = true
+unicode-segmentation.workspace = true
+encoding_rs.workspace = true
+chardetng.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+pretty_assertions.workspace = true
+
+[lints]
+workspace = true
