@@ -267,6 +267,42 @@ fn replacement_for(
     }
 }
 
+/// Every match in `text` with its expanded replacement, unbounded (Replace
+/// All MUST NOT stop at the displayed matches). Ranges are scalar offsets in
+/// `text`; callers searching a projected text map them back to the document.
+pub fn replacements_in(
+    text: &str,
+    q: &FindQuery,
+    template: &str,
+) -> Result<Vec<(Range<usize>, String)>, FindError> {
+    let re = compile(q)?;
+    let names: Vec<String> = re.capture_names().flatten().map(str::to_owned).collect();
+    let mut sc = Scalars {
+        text,
+        byte: 0,
+        scalar: 0,
+    };
+    let mut out = Vec::new();
+    let mut err = None;
+    run(text, q, None, |r, caps| {
+        if err.is_some() {
+            return;
+        }
+        match replacement_for(q, template, caps, &names) {
+            Ok(rep) => {
+                let s = sc.at(r.start);
+                let e = sc.at(r.end);
+                out.push((s..e, rep));
+            }
+            Err(e) => err = Some(e),
+        }
+    })?;
+    match err {
+        Some(e) => Err(e),
+        None => Ok(out),
+    }
+}
+
 /// Builds one transaction replacing every match of the frozen revision
 /// `revision`; fails with [`FindError::Stale`] if the document changed.
 pub fn replace_all(
@@ -361,6 +397,21 @@ mod tests {
             pattern: p.to_owned(),
             ..FindQuery::default()
         }
+    }
+
+    #[test]
+    fn replacements_in_is_unbounded_and_expands_groups() {
+        let text = "é1 é2 ".repeat(6000);
+        let query = FindQuery {
+            pattern: r"é(\d)".to_owned(),
+            regex: true,
+            ..FindQuery::default()
+        };
+        let reps = replacements_in(&text, &query, "<$1>").unwrap();
+        assert_eq!(reps.len(), 12_000);
+        assert_eq!(reps[1], (3..5, "<2>".to_owned()));
+        let bad = replacements_in(&text, &query, "${nope}");
+        assert!(matches!(bad, Err(FindError::InvalidGroup(_))));
     }
 
     #[test]

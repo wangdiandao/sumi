@@ -75,7 +75,9 @@ impl QuickOpen {
 
     fn update_items(&mut self, cx: &mut Context<'_, Self>) {
         let query = self.input.read(cx).value().to_string();
-        self.items = self.index.query(&query, self.recent.iter().map(PathBuf::as_path));
+        self.items = self
+            .index
+            .query(&query, self.recent.iter().map(PathBuf::as_path));
         self.selected = 0;
         self.scroll.scroll_to_item(0);
         cx.notify();

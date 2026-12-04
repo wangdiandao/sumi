@@ -9,6 +9,7 @@ mod editor;
 pub mod model;
 pub mod projection;
 pub mod render;
+pub mod search;
 
 pub use editor::{
     Backspace, CONTEXT, Copy, Cut, Delete, DocumentHost, Editor, EditorEvent, EditorStyle, Indent,

@@ -4,6 +4,7 @@
 //! the application commands of that window.
 
 use crate::commands::{OpenRecent, Run, SetTheme};
+use crate::features::find_bar::{FindBar, FindBarEvent};
 use crate::features::quick_open::{QuickOpen, QuickOpenEvent};
 use crate::features::safety::{DocSafety, SafetyEvent};
 use crate::features::sidebar::{DEFAULT_WIDTH, NARROW_WIDTH, Sidebar, SidebarEvent, SidebarTab};
@@ -30,6 +31,7 @@ pub struct SumiWindow {
     show_sidebar: bool,
     sidebar_width: f32,
     quick_open: Option<(Entity<QuickOpen>, Subscription)>,
+    find_bar: Option<(Entity<FindBar>, Subscription)>,
     show_status_bar: bool,
     _subscriptions: Vec<Subscription>,
 }
@@ -80,6 +82,7 @@ impl SumiWindow {
             show_sidebar: false,
             sidebar_width,
             quick_open: None,
+            find_bar: None,
             show_status_bar: true,
             _subscriptions: subs,
         };
@@ -123,6 +126,7 @@ impl SumiWindow {
         self.safety = Self::new_safety(&editor, window, cx);
         self.sidebar
             .update(cx, |s, cx| s.set_editor(editor.clone(), cx));
+        self.find_bar = None;
         self.editor = editor;
         self.update_title(window, cx);
         self.focus_editor(window, cx);
@@ -250,6 +254,13 @@ impl SumiWindow {
                     e.set_mode(next, window, cx);
                 });
             }
+            "edit.find" | "edit.replace" => self.open_find(id == "edit.replace", window, cx),
+            "edit.find_next" | "edit.find_previous" => match &self.find_bar {
+                Some((bar, _)) => {
+                    bar.update(cx, |b, cx| b.step(id == "edit.find_next", window, cx));
+                }
+                None => self.open_find(false, window, cx),
+            },
             "view.status_bar" => {
                 self.show_status_bar = !self.show_status_bar;
                 cx.notify();
@@ -273,6 +284,26 @@ impl SumiWindow {
             "file.quick_open" => self.open_quick_open(window, cx),
             _ => {}
         }
+    }
+
+    /// Opens (or focuses) the find bar; `replace` adds the replace row
+    /// (`docs/design/workspace.md#document-find`).
+    fn open_find(&mut self, replace: bool, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.find_bar.is_none() {
+            let editor = self.editor.clone();
+            let bar = cx.new(|cx| FindBar::new(editor, replace, window, cx));
+            let sub = cx.subscribe(&bar, |this, _, ev: &FindBarEvent, cx| match ev {
+                FindBarEvent::Closed => {
+                    this.find_bar = None;
+                    cx.notify();
+                }
+            });
+            self.find_bar = Some((bar, sub));
+        }
+        if let Some((bar, _)) = &self.find_bar {
+            bar.update(cx, |b, cx| b.show(replace, window, cx));
+        }
+        cx.notify();
     }
 
     /// Runs `f` once the platform input system has finished any IME
@@ -705,7 +736,23 @@ impl Render for SumiWindow {
             );
         }
         let mut right = div().flex().flex_col().flex_1().min_w_0().h_full();
-        right = right.child(div().flex_1().min_h_0().child(self.editor.clone()));
+        // The find bar overlays the top edge of the content viewport.
+        let mut content = div()
+            .flex_1()
+            .min_h_0()
+            .relative()
+            .child(self.editor.clone());
+        if let Some((bar, _)) = &self.find_bar {
+            content = content.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .child(bar.clone()),
+            );
+        }
+        right = right.child(content);
         if self.show_status_bar {
             right = right.child(div().flex_none().w_full().child(self.status_bar.clone()));
         }
