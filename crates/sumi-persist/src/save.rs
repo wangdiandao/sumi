@@ -30,9 +30,9 @@ use sumi_document::{Document, DocumentId, EditSettings, Fingerprint};
 /// An open document together with its on-disk state.
 #[derive(Debug, Clone)]
 pub struct Session {
-    document: Document,
-    baseline: Option<DiskBaseline>,
-    read_only_on_disk: bool,
+    pub(crate) document: Document,
+    pub(crate) baseline: Option<DiskBaseline>,
+    pub(crate) read_only_on_disk: bool,
 }
 
 impl Session {
@@ -269,6 +269,27 @@ impl<F: FileSystem> Persistence<F> {
     /// temporary copy whose replace failed is kept and reported through
     /// [`PersistError::kept_temp`]; incomplete copies are removed.
     pub fn write(&self, job: &SaveJob) -> Result<SaveReceipt, PersistError> {
+        self.write_inner(job, None)
+    }
+
+    /// [`write`](Self::write) that refuses to replace a file whose content
+    /// no longer matches `expected` (used by autosave). The check runs after
+    /// the temporary copy is complete, right before the replace; on a
+    /// mismatch the temporary copy is removed, the file is left untouched and
+    /// the result is [`PersistError::DiskChanged`].
+    pub fn write_guarded(
+        &self,
+        job: &SaveJob,
+        expected: &DiskBaseline,
+    ) -> Result<SaveReceipt, PersistError> {
+        self.write_inner(job, Some(expected))
+    }
+
+    fn write_inner(
+        &self,
+        job: &SaveJob,
+        expected: Option<&DiskBaseline>,
+    ) -> Result<SaveReceipt, PersistError> {
         let target = job.target.as_path();
         let _guard = self.locks.lock(target);
         let (Some(dir), Some(name)) = (target.parent(), target.file_name()) else {
@@ -312,6 +333,18 @@ impl<F: FileSystem> Persistence<F> {
                 existing.as_ref().map(|s| &s.permissions),
             )
             .map_err(|e| PersistError::io(target, e, None))?;
+        if let Some(expected) = expected {
+            let status = check_disk(&self.fs, target, expected);
+            if !matches!(status, Ok(DiskStatus::Unchanged)) {
+                let _ = self.fs.remove(&temp);
+                return Err(match status {
+                    Err(e) => e,
+                    Ok(_) => PersistError::DiskChanged {
+                        path: target.to_path_buf(),
+                    },
+                });
+            }
+        }
         if let Err(e) = self.fs.replace(&temp, target) {
             return Err(PersistError::io(target, e, Some(temp)));
         }

@@ -1,0 +1,353 @@
+//! Command registry (`docs/design/settings.md#commands-shortcuts-platform-mapping`):
+//! command IDs, the menu tree and shortcuts. Menus, shortcuts and buttons
+//! only dispatch command IDs; each command has one handler in the window
+//! shell or the editor.
+
+use gpui_kit::{Action, App, KeyBinding, Menu, MenuItem, SharedString};
+use rust_i18n::t;
+use std::path::PathBuf;
+use sumi_config::{Keymap, platform_accelerator};
+
+/// Runs the application command with this ID.
+#[derive(Clone, PartialEq, Eq, Debug, Action)]
+#[action(namespace = sumi, no_json)]
+pub struct Run(pub &'static str);
+
+/// Opens a recent file.
+#[derive(Clone, PartialEq, Eq, Debug, Action)]
+#[action(namespace = sumi, no_json)]
+pub struct OpenRecent(pub PathBuf);
+
+/// Switches the theme.
+#[derive(Clone, PartialEq, Eq, Debug, Action)]
+#[action(namespace = sumi, no_json)]
+pub struct SetTheme(pub SharedString);
+
+/// Commands implemented in this version, in menu order per menu. Only these
+/// appear in menus and receive shortcuts (no placeholder entries).
+const FILE: &[&str] = &[
+    "file.new",
+    "file.new_window",
+    "file.open",
+    "|recent",
+    "-",
+    "file.save",
+    "file.save_as",
+    "-",
+    "file.close",
+];
+const EDIT: &[&str] = &[
+    "edit.undo",
+    "edit.redo",
+    "-",
+    "edit.cut",
+    "edit.copy",
+    "edit.paste",
+    "-",
+    "edit.select_all",
+    ">menu.selection:edit.select_block,edit.select_line,edit.select_style,edit.select_word",
+    ">menu.delete_range:edit.delete_block,edit.delete_line,edit.delete_style,edit.delete_word",
+];
+const PARAGRAPH: &[&str] = &[
+    "paragraph.heading1",
+    "paragraph.heading2",
+    "paragraph.heading3",
+    "paragraph.heading4",
+    "paragraph.heading5",
+    "paragraph.heading6",
+    "-",
+    "paragraph.paragraph",
+    "-",
+    "paragraph.promote",
+    "paragraph.demote",
+    "-",
+    "paragraph.math_block",
+    "paragraph.code_block",
+    "-",
+    "paragraph.quote",
+    "-",
+    "paragraph.ordered_list",
+    "paragraph.unordered_list",
+    "paragraph.task_list",
+    ">menu.list_indent:paragraph.indent,paragraph.outdent",
+    "-",
+    "paragraph.insert_above",
+    "paragraph.insert_below",
+    "-",
+    "paragraph.link_reference",
+    "paragraph.footnote",
+    "-",
+    "paragraph.horizontal_rule",
+    "paragraph.toc",
+    "paragraph.front_matter",
+];
+const FORMAT: &[&str] = &[
+    "format.bold",
+    "format.italic",
+    "format.underline",
+    "format.code",
+    "-",
+    "format.strikethrough",
+    "format.highlight",
+    "format.superscript",
+    "format.subscript",
+    "-",
+    "format.clear",
+];
+const VIEW: &[&str] = &[
+    "view.source_mode",
+    "-",
+    "view.status_bar",
+    "-",
+    "view.fullscreen",
+];
+
+/// Editor commands that map to `sumi-editor` actions instead of [`Run`].
+fn editor_action(id: &str) -> Option<Box<dyn Action>> {
+    Some(match id {
+        "edit.undo" => Box::new(sumi_editor::Undo),
+        "edit.redo" | "edit.redo_alt" => Box::new(sumi_editor::Redo),
+        "edit.cut" => Box::new(sumi_editor::Cut),
+        "edit.copy" => Box::new(sumi_editor::Copy),
+        "edit.paste" => Box::new(sumi_editor::Paste),
+        "edit.select_all" => Box::new(sumi_editor::SelectAll),
+        _ => return None,
+    })
+}
+
+fn static_id(id: &str) -> Option<&'static str> {
+    sumi_config::DEFAULT_BINDINGS
+        .iter()
+        .find(|b| b.command == id)
+        .map(|b| b.command)
+}
+
+fn action_for(id: &str) -> Option<Box<dyn Action>> {
+    editor_action(id).or_else(|| static_id(id).map(|s| Box::new(Run(s)) as Box<dyn Action>))
+}
+
+fn implemented() -> impl Iterator<Item = &'static str> {
+    [FILE, EDIT, PARAGRAPH, FORMAT, VIEW]
+        .into_iter()
+        .flat_map(|m| m.iter().copied())
+        .flat_map(|e| {
+            let list: Vec<&'static str> = match e.strip_prefix('>') {
+                Some(rest) => rest
+                    .split_once(':')
+                    .map(|(_, ids)| ids.split(',').collect())
+                    .unwrap_or_default(),
+                None => vec![e],
+            };
+            list
+        })
+        .filter(|e| !e.starts_with('-') && !e.starts_with('|'))
+        .chain(["edit.redo_alt"])
+}
+
+/// Converts a `Primary+Shift+N` accelerator to a GPUI keystroke.
+pub fn keystroke(accel: &str) -> Option<String> {
+    if accel.is_empty() {
+        return None;
+    }
+    let mac = cfg!(target_os = "macos");
+    let platform = platform_accelerator(accel, mac);
+    let parts: Vec<&str> = platform.split('+').collect();
+    let (key, mods) = parts.split_last()?;
+    let mut out: Vec<String> = mods
+        .iter()
+        .map(|m| match m.to_ascii_lowercase().as_str() {
+            "ctrl" | "control" => "ctrl".to_owned(),
+            "cmd" | "command" => "cmd".to_owned(),
+            "alt" | "option" => "alt".to_owned(),
+            "shift" => "shift".to_owned(),
+            other => other.to_owned(),
+        })
+        .collect();
+    let key = match *key {
+        "" => "+".to_owned(),
+        k => k.to_ascii_lowercase(),
+    };
+    out.push(key);
+    Some(out.join("-"))
+}
+
+/// Key bindings for the implemented commands, honoring `keyBinding`
+/// overrides from the advanced configuration.
+pub fn bindings(keymap: &Keymap, cx: &App) -> Vec<KeyBinding> {
+    let mut out = Vec::new();
+    for id in implemented() {
+        let Some(accel) = keymap.accelerator(id) else {
+            continue;
+        };
+        let Some(keys) = keystroke(accel) else {
+            continue;
+        };
+        let Some(action) = action_for(id) else {
+            continue;
+        };
+        let context = editor_action(id).is_some().then(|| {
+            std::rc::Rc::new(
+                gpui_kit::KeyBindingContextPredicate::parse(sumi_editor::CONTEXT)
+                    .unwrap_or_else(|_| unreachable_predicate()),
+            )
+        });
+        if let Ok(b) = KeyBinding::load(&keys, action, context, false, None, cx) {
+            out.push(b);
+        }
+    }
+    out
+}
+
+fn unreachable_predicate() -> gpui_kit::KeyBindingContextPredicate {
+    gpui_kit::KeyBindingContextPredicate::Identifier(sumi_editor::CONTEXT.into())
+}
+
+fn label(id: &str) -> String {
+    t!(format!("cmd.{id}")).to_string()
+}
+
+/// Strips `&` mnemonic markers (the drawn menu bar shows plain labels).
+fn plain(label: &str) -> String {
+    label.replace('&', "")
+}
+
+fn items(spec: &[&str], recent: &[PathBuf]) -> Vec<MenuItem> {
+    let mut out = Vec::new();
+    for e in spec {
+        if *e == "-" {
+            out.push(MenuItem::separator());
+        } else if *e == "|recent" {
+            let mut sub: Vec<MenuItem> = recent
+                .iter()
+                .map(|p| MenuItem::action(p.display().to_string(), OpenRecent(p.clone())))
+                .collect();
+            if !sub.is_empty() {
+                sub.push(MenuItem::separator());
+            }
+            sub.push(MenuItem::action(
+                plain(&t!("menu.clear_recent")),
+                Run("file.clear_recent"),
+            ));
+            out.push(MenuItem::submenu(Menu {
+                name: plain(&t!("menu.open_recent")).into(),
+                items: sub,
+                disabled: false,
+            }));
+        } else if let Some(rest) = e.strip_prefix('>') {
+            let Some((name, ids)) = rest.split_once(':') else {
+                continue;
+            };
+            let sub = ids
+                .split(',')
+                .filter_map(|id| {
+                    action_for(id).map(|a| MenuItem::Action {
+                        name: label(id).into(),
+                        action: a,
+                        os_action: None,
+                        checked: false,
+                        disabled: false,
+                    })
+                })
+                .collect();
+            out.push(MenuItem::submenu(Menu {
+                name: plain(&t!(name)).into(),
+                items: sub,
+                disabled: false,
+            }));
+        } else if let Some(a) = action_for(e) {
+            out.push(MenuItem::Action {
+                name: label(e).into(),
+                action: a,
+                os_action: None,
+                checked: false,
+                disabled: false,
+            });
+        }
+    }
+    out
+}
+
+/// The application menu tree.
+pub fn menus(recent: &[PathBuf], themes: &[(String, String)], current_theme: &str) -> Vec<Menu> {
+    let menu = |key: &str, spec: &[&str]| Menu {
+        name: plain(&t!(key)).into(),
+        items: items(spec, recent),
+        disabled: false,
+    };
+    let theme_items = themes
+        .iter()
+        .map(|(id, name)| MenuItem::Action {
+            name: name.clone().into(),
+            action: Box::new(SetTheme(id.clone().into())),
+            os_action: None,
+            checked: id == current_theme,
+            disabled: false,
+        })
+        .collect();
+    vec![
+        menu("menu.file", FILE),
+        menu("menu.edit", EDIT),
+        menu("menu.paragraph", PARAGRAPH),
+        menu("menu.format", FORMAT),
+        menu("menu.view", VIEW),
+        Menu {
+            name: plain(&t!("menu.themes")).into(),
+            items: theme_items,
+            disabled: false,
+        },
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accelerators_convert_to_keystrokes() {
+        let primary = if cfg!(target_os = "macos") {
+            "cmd"
+        } else {
+            "ctrl"
+        };
+        assert_eq!(
+            keystroke("Primary+Shift+N").as_deref(),
+            Some(format!("{primary}-shift-n").as_str())
+        );
+        assert_eq!(keystroke("F3").as_deref(), Some("f3"));
+        assert_eq!(keystroke("Alt+Up").as_deref(), Some("alt-up"));
+        assert_eq!(keystroke(""), None);
+    }
+
+    #[test]
+    fn every_implemented_command_has_an_id_and_label() {
+        for id in implemented() {
+            assert!(action_for(id).is_some(), "{id}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod gpui_tests {
+    use super::*;
+    use gpui_kit::TestAppContext;
+
+    #[gpui_kit::test]
+    fn every_default_shortcut_loads(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            let keymap = Keymap::new(&std::collections::BTreeMap::new());
+            let loaded = bindings(&keymap, cx);
+            let expected = implemented()
+                .filter(|id| keymap.accelerator(id).is_some_and(|a| !a.is_empty()))
+                .count();
+            let missing: Vec<_> = implemented()
+                .filter(|id| {
+                    keymap.accelerator(id).and_then(keystroke).is_some_and(|k| {
+                        KeyBinding::load(&k, Box::new(Run("x")), None, false, None, cx).is_err()
+                    })
+                })
+                .collect();
+            assert!(missing.is_empty(), "{missing:?}");
+            assert_eq!(loaded.len(), expected);
+        });
+    }
+}
