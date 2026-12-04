@@ -3,9 +3,10 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
+use sumi_document::TransactionError;
 use sumi_text::{EncodeError, SerializeError};
 
-/// A failed open, save or disk check.
+/// A failed open, save, disk check or draft operation.
 ///
 /// Every error carries a stable [`code`](Self::code), a localizable
 /// [`message_key`](Self::message_key) and whether a plain retry can succeed
@@ -65,6 +66,17 @@ pub enum PersistError {
         /// Target path.
         path: PathBuf,
     },
+    /// The file on disk no longer matches the session's baseline (changed or
+    /// deleted by another program); a guarded write (autosave) left it
+    /// untouched (`docs/design/workspace.md#external-modification`).
+    #[error("file changed on disk: {}", path.display())]
+    DiskChanged {
+        /// Target path.
+        path: PathBuf,
+    },
+    /// The document rejected a whole-text replacement (reload, recovery).
+    #[error(transparent)]
+    Transaction(#[from] TransactionError),
     /// A save result does not belong to the document's current session.
     #[error("save result belongs to another document session")]
     StaleJob,
@@ -95,6 +107,8 @@ impl PersistError {
             Self::BarrierPending => "persist.barrier_pending",
             Self::NoPath => "persist.no_path",
             Self::VerifyFailed { .. } => "persist.verify_failed",
+            Self::DiskChanged { .. } => "persist.disk_changed",
+            Self::Transaction(e) => e.code(),
             Self::StaleJob => "persist.stale_job",
             Self::Io { .. } => "persist.io",
         }
@@ -113,6 +127,8 @@ impl PersistError {
             Self::BarrierPending => "persist.error.barrier_pending",
             Self::NoPath => "persist.error.no_path",
             Self::VerifyFailed { .. } => "persist.error.verify_failed",
+            Self::DiskChanged { .. } => "persist.error.disk_changed",
+            Self::Transaction(_) => "persist.error.transaction",
             Self::StaleJob => "persist.error.stale_job",
             Self::Io { .. } => "persist.error.io",
         }
@@ -133,6 +149,8 @@ impl PersistError {
             | Self::ReadOnly { .. }
             | Self::Unencodable(_)
             | Self::NoPath
+            | Self::DiskChanged { .. }
+            | Self::Transaction(_)
             | Self::StaleJob => false,
         }
     }

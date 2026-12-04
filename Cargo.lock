@@ -3356,6 +3356,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "grep-matcher"
+version = "0.1.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2749f3ee57cd8e3ec525b1e7767303128ee83bd19b3ea2e878e3be793f6484c3"
+dependencies = [
+ "memchr",
+]
+
+[[package]]
+name = "grep-searcher"
+version = "0.1.18"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "10863a5777b86c61ef2b19bd5f34b9983d5093af1758c7f88036e88c3134bf28"
+dependencies = [
+ "bstr",
+ "encoding_rs",
+ "encoding_rs_io",
+ "grep-matcher",
+ "log",
+ "memchr",
+ "memmap2",
+]
+
+[[package]]
 name = "h2"
 version = "0.4.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7108,6 +7132,26 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
+name = "sumi-app"
+version = "0.0.1"
+dependencies = [
+ "gpui-kit",
+ "rust-i18n",
+ "serde_json",
+ "sumi-config",
+ "sumi-document",
+ "sumi-editor",
+ "sumi-host",
+ "sumi-persist",
+ "sumi-syntax",
+ "sumi-text",
+ "sumi-theme",
+ "sumi-workspace",
+ "sys-locale",
+ "tempfile",
+]
+
+[[package]]
 name = "sumi-config"
 version = "0.0.1"
 dependencies = [
@@ -7157,6 +7201,8 @@ name = "sumi-persist"
 version = "0.0.1"
 dependencies = [
  "pretty_assertions",
+ "serde",
+ "serde_json",
  "sha2 0.11.3",
  "sumi-config",
  "sumi-document",
@@ -7216,8 +7262,13 @@ dependencies = [
 name = "sumi-workspace"
 version = "0.0.1"
 dependencies = [
+ "fancy-regex 0.21.0",
+ "grep-matcher",
+ "grep-searcher",
+ "ignore",
  "pretty_assertions",
  "serde_json",
+ "sumi-text",
  "tempfile",
  "thiserror 2.0.21",
 ]
