@@ -184,6 +184,31 @@ impl ViewModel {
         out
     }
 
+    /// Display ranges of many sorted, non-overlapping document ranges (find
+    /// highlights), in one sweep over the leaves.
+    #[must_use]
+    pub fn ranges_in_leaves(&self, ranges: &[Range<usize>]) -> Vec<(u64, Range<usize>)> {
+        let mut out = Vec::new();
+        let mut first = 0;
+        for &k in &self.order {
+            let p = &self.leaves[&k].projection;
+            while first < ranges.len() && ranges[first].end <= p.doc_range.start {
+                first += 1;
+            }
+            for r in &ranges[first..] {
+                if r.start >= p.doc_range.end {
+                    break;
+                }
+                let a = r.start.max(p.doc_range.start);
+                let b = r.end.min(p.doc_range.end);
+                if a < b {
+                    out.push((k, p.display_range(a..b)));
+                }
+            }
+        }
+        out
+    }
+
     fn insert_blank(&mut self, doc: &Document, caret: usize) {
         let inside = self.order.iter().any(|k| {
             let r = &self.leaves[k].projection.doc_range;

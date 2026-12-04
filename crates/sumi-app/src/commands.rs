@@ -47,6 +47,8 @@ const EDIT: &[&str] = &[
     "edit.select_all",
     ">menu.selection:edit.select_block,edit.select_line,edit.select_style,edit.select_word",
     ">menu.delete_range:edit.delete_block,edit.delete_line,edit.delete_style,edit.delete_word",
+    "-",
+    ">menu.find_replace:edit.find,edit.find_next,edit.find_previous,edit.replace",
 ];
 const PARAGRAPH: &[&str] = &[
     "paragraph.heading1",

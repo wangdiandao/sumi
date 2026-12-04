@@ -4,6 +4,7 @@
 //! the application commands of that window.
 
 use crate::commands::{OpenRecent, Run, SetTheme};
+use crate::features::find_bar::{FindBar, FindBarEvent};
 use crate::features::status_bar::StatusBar;
 use crate::session::DocSession;
 use crate::shell::state::AppState;
@@ -20,6 +21,7 @@ pub struct SumiWindow {
     editor: Entity<Editor>,
     menu_bar: Option<Entity<AppMenuBar>>,
     status_bar: Entity<StatusBar>,
+    find_bar: Option<(Entity<FindBar>, Subscription)>,
     show_status_bar: bool,
     _subscriptions: Vec<Subscription>,
 }
@@ -42,6 +44,7 @@ impl SumiWindow {
             editor,
             menu_bar,
             status_bar,
+            find_bar: None,
             show_status_bar: true,
             _subscriptions: subs,
         };
@@ -87,6 +90,7 @@ impl SumiWindow {
             });
         self.status_bar
             .update(cx, |s, cx| s.set_editor(editor.clone(), cx));
+        self.find_bar = None;
         self.editor = editor;
         self.update_title(window, cx);
         self.focus_editor(window, cx);
@@ -173,6 +177,13 @@ impl SumiWindow {
                     e.set_mode(next, window, cx);
                 });
             }
+            "edit.find" | "edit.replace" => self.open_find(id == "edit.replace", window, cx),
+            "edit.find_next" | "edit.find_previous" => match &self.find_bar {
+                Some((bar, _)) => {
+                    bar.update(cx, |b, cx| b.step(id == "edit.find_next", window, cx));
+                }
+                None => self.open_find(false, window, cx),
+            },
             "view.status_bar" => {
                 self.show_status_bar = !self.show_status_bar;
                 cx.notify();
@@ -180,6 +191,26 @@ impl SumiWindow {
             "view.fullscreen" => window.toggle_fullscreen(),
             _ => {}
         }
+    }
+
+    /// Opens (or focuses) the find bar; `replace` adds the replace row
+    /// (`docs/design/workspace.md#document-find`).
+    fn open_find(&mut self, replace: bool, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if self.find_bar.is_none() {
+            let editor = self.editor.clone();
+            let bar = cx.new(|cx| FindBar::new(editor, replace, window, cx));
+            let sub = cx.subscribe(&bar, |this, _, ev: &FindBarEvent, cx| match ev {
+                FindBarEvent::Closed => {
+                    this.find_bar = None;
+                    cx.notify();
+                }
+            });
+            self.find_bar = Some((bar, sub));
+        }
+        if let Some((bar, _)) = &self.find_bar {
+            bar.update(cx, |b, cx| b.show(replace, window, cx));
+        }
+        cx.notify();
     }
 
     /// Runs `f` once the platform input system has finished any IME
@@ -438,6 +469,9 @@ impl Render for SumiWindow {
         if let Some(bar) = &self.menu_bar {
             // The drawn menu bar (A9) fills its parent, so it gets a fixed row.
             root = root.child(div().flex_none().w_full().h(px(30.)).child(bar.clone()));
+        }
+        if let Some((bar, _)) = &self.find_bar {
+            root = root.child(div().flex_none().w_full().child(bar.clone()));
         }
         root = root.child(div().flex_1().min_h_0().child(self.editor.clone()));
         if self.show_status_bar {
