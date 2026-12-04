@@ -11,6 +11,7 @@ mod buffer;
 mod encoding;
 mod format;
 mod grapheme;
+mod indexed;
 mod line_ending;
 
 pub use buffer::{TextBuffer, TextRange};
@@ -20,6 +21,7 @@ pub use grapheme::{
     is_grapheme_boundary, next_grapheme_boundary, next_word_boundary, prev_grapheme_boundary,
     prev_word_boundary, word_range_at,
 };
+pub use indexed::IndexedText;
 pub use line_ending::{LineEnding, LineEndingMap};
 
 /// Returns the number of Unicode scalar values in `text`.
