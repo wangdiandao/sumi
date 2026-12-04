@@ -75,7 +75,7 @@ pub fn run() -> ExitCode {
         refresh_menus(cx);
         handle_launch(&request, cx);
         if let Some(primary) = primary {
-            listen_for_launches(primary, cx);
+            listen_for_launches(*primary, cx);
         }
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
@@ -87,7 +87,7 @@ pub fn run() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn listen_for_launches(primary: Box<sumi_host::PrimaryInstance>, cx: &mut App) {
+fn listen_for_launches(primary: sumi_host::PrimaryInstance, cx: &mut App) {
     let Ok((server, rx)) = primary.serve_channel() else {
         return;
     };
