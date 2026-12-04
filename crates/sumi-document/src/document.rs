@@ -342,6 +342,20 @@ impl Document {
         self.insert_final_newline = on;
     }
 
+    /// Replaces the file format (encoding, BOM, line-ending map, final-newline
+    /// attribute) wholesale, e.g. after reloading the file from disk. Affects
+    /// the dirty state.
+    pub fn set_format(&mut self, format: FileFormat) {
+        self.format = format;
+    }
+
+    /// Starts a new session epoch after the document was reloaded wholesale
+    /// (`docs/design/document.md#core-records`): derived work of the
+    /// old epoch becomes stale. Undo history stays usable.
+    pub fn advance_epoch(&mut self) {
+        self.epoch += 1;
+    }
+
     /// Switches the line-ending style of the whole document.
     pub fn set_line_ending(&mut self, ending: LineEnding) {
         self.format.line_endings.set_uniform(ending);
