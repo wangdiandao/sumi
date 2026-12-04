@@ -1,0 +1,35 @@
+[package]
+name = "sumi-app"
+description = "Sumi Markdown editor application"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "sumi"
+path = "src/main.rs"
+
+[dependencies]
+sumi-text.workspace = true
+sumi-syntax.workspace = true
+sumi-document.workspace = true
+sumi-config.workspace = true
+sumi-theme.workspace = true
+sumi-persist.workspace = true
+sumi-workspace.workspace = true
+sumi-host.workspace = true
+sumi-editor.workspace = true
+gpui-kit.workspace = true
+serde_json.workspace = true
+rust-i18n.workspace = true
+sys-locale.workspace = true
+
+[dev-dependencies]
+gpui-kit = { workspace = true, features = ["test-support"] }
+tempfile.workspace = true
+
+[lints]
+workspace = true

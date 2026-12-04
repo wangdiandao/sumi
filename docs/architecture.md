@@ -67,7 +67,7 @@ Explicitly not adopted: `gpui-shell` (JavaScript extension runtime; a plugin mar
 | MathML | `pulldown-latex` | `0.8` | TeX → MathML conversion for "Copy as MathML" ([A17](#a17)) |
 | macOS platform bridge | `objc2` / `objc2-foundation` | `0.6` / `0.3` | macOS capabilities GPUI does not provide, such as system file versions (NSFileVersion) ([A18](#a18)) |
 | Hashing and atomic writes | `sha2` / `tempfile` / `directories` | `0.11` / `3` / `6` | Disk-baseline hashes, installer verification, same-directory temporary file + atomic replace, user data directory |
-| Internationalization | `rust-i18n` | `4.2` | Localized resources for UI strings |
+| Internationalization | `rust-i18n`, `sys-locale` | `4.2`, `0.3` | Localized resources for UI strings; system UI language detection for the default "follow system" language |
 | Observability | `tracing` + `tracing-subscriber` + `tracing-appender` | `0.1` / `0.3` / `0.2` | Local logs (never record body text, credentials, or the clipboard, [Network and privacy](design/quality.md#network-privacy)) |
 | External converter | Pandoc (not bundled, requires ≥ 2.0) | — | Import and Pandoc-format export, invoked with arguments |
 

@@ -17,6 +17,11 @@ sumi-text = { path = "crates/sumi-text" }
 sumi-syntax = { path = "crates/sumi-syntax" }
 sumi-document = { path = "crates/sumi-document" }
 sumi-config = { path = "crates/sumi-config" }
+sumi-theme = { path = "crates/sumi-theme" }
+sumi-editor = { path = "crates/sumi-editor" }
+sumi-host = { path = "crates/sumi-host" }
+sumi-workspace = { path = "crates/sumi-workspace" }
+sumi-persist = { path = "crates/sumi-persist" }
 
 # UI framework (docs/architecture.md#tech-stack): the only GPUI entry point
 gpui-kit = "=0.12.0"
@@ -38,6 +43,8 @@ tempfile = "3"
 sha2 = "0.11"
 pretty_assertions = "1"
 emojis = "0.9"
+rust-i18n = "4.2"
+sys-locale = "0.3"
 interprocess = "2.4"
 
 [workspace.lints.rust]
