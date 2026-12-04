@@ -1,0 +1,23 @@
+[package]
+name = "sumi-persist"
+description = "Sumi persistence: open, explicit save and Save As, atomic writes and disk baselines"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+sumi-text.workspace = true
+sumi-document.workspace = true
+sumi-config.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+pretty_assertions.workspace = true
+
+[lints]
+workspace = true

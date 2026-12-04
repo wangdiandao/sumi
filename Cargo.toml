@@ -15,6 +15,7 @@ publish = false
 # Internal crates
 sumi-text = { path = "crates/sumi-text" }
 sumi-syntax = { path = "crates/sumi-syntax" }
+sumi-document = { path = "crates/sumi-document" }
 sumi-config = { path = "crates/sumi-config" }
 
 # Domain dependencies (see docs/architecture.md#tech-stack)
@@ -31,6 +32,7 @@ serde_json = "1"
 jsonc-parser = { version = "0.34", features = ["serde"] }
 directories = "6"
 tempfile = "3"
+sha2 = "0.11"
 pretty_assertions = "1"
 emojis = "0.9"
 
