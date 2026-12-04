@@ -13,6 +13,10 @@
 //! - **File operations**: [`FileOps`] create / rename / duplicate / move /
 //!   trash / delete with one-step undo, and [`plan_move`] for tree drags.
 //! - **Containers**: `.textbundle` / `.textpack` reading and writing.
+//! - **Quick Open and content search**: [`QuickOpenIndex`] and
+//!   [`search_workspace`] (`docs/design/workspace.md#quick-open`,
+//!   `docs/design/workspace.md#workspace-content-search`), with
+//!   [`RequestGate`] / [`CancelToken`] for cancellation.
 //! - **Recent records**: [`RecentItems`]
 //!   (`docs/design/workspace.md#sorting-recent-records`).
 //!
@@ -24,8 +28,11 @@ mod filter;
 mod fs_ops;
 mod list;
 mod path_identity;
+mod quick_open;
 mod recent;
+mod request;
 mod scan;
+mod search;
 mod sort;
 mod tree;
 mod watch;
@@ -48,13 +55,20 @@ pub use fs_ops::{
 };
 pub use list::{DEFAULT_MAX_FETCH_COUNT_ON_FILE_LIST, FileList};
 pub use path_identity::{PathCase, normalize_path, path_key};
+pub use quick_open::{MAX_QUICK_OPEN_RESULTS, QuickOpenIndex, QuickOpenItem, quick_open_matches};
 pub use recent::{
     MAX_RECENT_FILES, MAX_RECENT_FOLDERS, RECENT_SCHEMA_VERSION, RecentError, RecentItems,
     RecentKind, exists_on_disk,
 };
+pub use request::{CancelToken, RequestGate, RequestId, RequestTicket};
 pub use scan::{
     EXCERPT_BYTES, EntryMeta, PathState, ScanBatch, ScanBudget, ScannedEntry, WorkspaceScanner,
     read_excerpt, stat_path,
+};
+pub use search::{
+    FileMatches, LineMatch, MAX_MATCHES_PER_FILE, MAX_SEARCH_FILE_BYTES, SEARCH_REGEX_BUDGET,
+    SearchError, SearchLimits, SearchQuery, SearchSummary, SkipReason, SkippedFile,
+    search_workspace,
 };
 pub use sort::{SortFields, SortKey, SortOrder, name_cmp, natural_cmp};
 pub use tree::{ApplyOutcome, FileTree, TreeNode, TreeRow};

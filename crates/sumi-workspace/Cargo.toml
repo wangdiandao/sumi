@@ -1,6 +1,6 @@
 [package]
 name = "sumi-workspace"
-description = "Sumi workspace: file tree and list, file operations, watching, containers and recent items"
+description = "Sumi workspace: file tree and list, file operations, watching, containers, recent items, Quick Open and workspace search"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -18,6 +18,9 @@ zip.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tempfile.workspace = true
+fancy-regex.workspace = true
+grep-searcher.workspace = true
+grep-matcher.workspace = true
 
 [dev-dependencies]
 pretty_assertions.workspace = true

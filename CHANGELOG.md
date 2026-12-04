@@ -4,4 +4,13 @@ See [versioning and releases](docs/release.md) for the version policy, the versi
 
 ## Unreleased
 
-No user-facing changes yet. The repository currently contains the product specification, the architecture with the locked technology stack, and the development documentation; documentation-only changes are not recorded here.
+### Added
+
+- Live Preview editing: Markdown markup collapses outside the caret and expands when the selection touches it; headings, emphasis, code, links, lists, task lists, quotes, callouts, code blocks, tables and horizontal rules render in place.
+- Source Code Mode with line numbers and Markdown highlighting, toggled from View or the status bar, keeping the caret position.
+- Keyboard and mouse editing: grapheme, word, line and document movement, word/block selection by double/triple click, clipboard, undo/redo and IME composition.
+- Application shell: drawn Classic menu bar (File, Edit, Paragraph, Format, View, Themes), status bar with word count, and window titles with an unsaved marker.
+- New, Open, Save and Save As, with an unsaved-changes prompt on close and an Open Recent list.
+- Single instance: launching Sumi again forwards the files to the running instance.
+- Clean and Midnight themes, remembered across launches.
+- Simplified Chinese and English UI, following the system language by default.
