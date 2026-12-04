@@ -33,6 +33,7 @@ const FILE: &[&str] = &[
     "-",
     "file.save",
     "file.save_as",
+    "file.reload",
     "-",
     "file.close",
 ];
