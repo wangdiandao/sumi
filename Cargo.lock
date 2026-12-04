@@ -516,6 +516,8 @@ name = "sumi-persist"
 version = "0.0.1"
 dependencies = [
  "pretty_assertions",
+ "serde",
+ "serde_json",
  "sha2",
  "sumi-config",
  "sumi-document",

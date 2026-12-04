@@ -1,6 +1,6 @@
 [package]
 name = "sumi-persist"
-description = "Sumi persistence: open, explicit save and Save As, atomic writes and disk baselines"
+description = "Sumi persistence: open and save, autosave, draft backup and recovery, external modification and close decisions"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,6 +12,8 @@ publish.workspace = true
 sumi-text.workspace = true
 sumi-document.workspace = true
 sumi-config.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 sha2.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
