@@ -497,12 +497,12 @@ impl Document {
         };
         let diff = self.reparse(change);
         let mut tx = tx;
-        if let Some(key) = &mut tx.merge {
-            if key.leaf.0 == 0 {
-                match self.tree.block_at(tx.selection_after.focus) {
-                    Some(i) => key.leaf = self.tree.block(i).id,
-                    None => tx.merge = None,
-                }
+        if let Some(key) = &mut tx.merge
+            && key.leaf.0 == 0
+        {
+            match self.tree.block_at(tx.selection_after.focus) {
+                Some(i) => key.leaf = self.tree.block(i).id,
+                None => tx.merge = None,
             }
         }
         let merge = tx.merge;

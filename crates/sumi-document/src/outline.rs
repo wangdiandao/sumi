@@ -108,12 +108,13 @@ fn percent_decode(s: &str) -> String {
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
-                out.push(v);
-                i += 3;
-                continue;
-            }
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16)
+        {
+            out.push(v);
+            i += 3;
+            continue;
         }
         out.push(bytes[i]);
         i += 1;
@@ -168,7 +169,7 @@ pub fn filter_outline(
         .filter_map(|n| {
             let children = filter_outline(headings, &n.children, query);
             let hit = headings[n.heading].text.to_lowercase().contains(&q);
-            (hit || !children.is_empty()).then(|| OutlineNode {
+            (hit || !children.is_empty()).then_some(OutlineNode {
                 heading: n.heading,
                 children,
             })

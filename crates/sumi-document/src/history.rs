@@ -60,19 +60,17 @@ impl History {
     /// Records a committed transaction. Discards the redo branch.
     pub fn record(&mut self, tx: Transaction, weight: u32) {
         self.redo.clear();
-        if self.open {
-            if let (Some(group), Some(key)) = (self.undo.last_mut(), tx.merge) {
-                if group.key == Some(key)
-                    && tx.time_ms.saturating_sub(group.last_ms) <= MERGE_INTERVAL_MS
-                    && tx.time_ms.saturating_sub(group.started_ms) <= MERGE_GROUP_MAX_MS
-                {
-                    group.last_ms = tx.time_ms;
-                    group.bytes += tx.byte_cost();
-                    group.transactions.push(tx);
-                    self.trim();
-                    return;
-                }
-            }
+        if self.open
+            && let (Some(group), Some(key)) = (self.undo.last_mut(), tx.merge)
+            && group.key == Some(key)
+            && tx.time_ms.saturating_sub(group.last_ms) <= MERGE_INTERVAL_MS
+            && tx.time_ms.saturating_sub(group.started_ms) <= MERGE_GROUP_MAX_MS
+        {
+            group.last_ms = tx.time_ms;
+            group.bytes += tx.byte_cost();
+            group.transactions.push(tx);
+            self.trim();
+            return;
         }
         self.open = tx.merge.is_some();
         self.undo.push(HistoryGroup::new(tx, weight.max(1)));

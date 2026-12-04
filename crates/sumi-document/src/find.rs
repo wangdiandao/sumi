@@ -227,7 +227,7 @@ pub fn expand_replacement(
                     }
                     if let Ok(i) = name.parse::<usize>() {
                         out.push_str(caps.get(i).map_or("", |m| m.as_str()));
-                    } else if re_names.iter().any(|n| *n == name) {
+                    } else if re_names.contains(&name) {
                         out.push_str(caps.name(&name).map_or("", |m| m.as_str()));
                     } else {
                         return Err(FindError::InvalidGroup(name));

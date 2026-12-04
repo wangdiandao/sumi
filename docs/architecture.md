@@ -44,6 +44,8 @@ Explicitly not adopted: `gpui-shell` (JavaScript extension runtime; a plugin mar
 | --- | --- | --- | --- |
 | Text buffer | `ropey` | `=2.0.0-beta.1` (same as `gpui-component`) | Authoritative text rope, Unicode scalar offsets |
 | Graphemes and words | `unicode-segmentation` | `1.13` | Extended grapheme cluster boundaries, whole-word checks |
+| Normalization | `unicode-normalization` | `0.1` | NFC normalization for heading anchor slugs (reason: the standard library has no Unicode normalization) |
+| Emoji shortcodes | `emojis` | `0.9` | Static `:shortcode:` to emoji mapping (reason: avoids maintaining our own Unicode emoji shortcode table) |
 | Markdown parsing | `pulldown-cmark` (offset iterator) | `0.13` | CommonMark 0.31.2 / GFM tokens and source ranges; Sumi implements dialect extensions, incremental reparsing, and node identity on top |
 | Encodings | `encoding_rs` + `chardetng` | `0.8` / `1.0` | BOM/UTF-8 detection, about 20 legacy code pages, confidence-based detection |
 | Regular expressions | `fancy-regex` | `0.21` | One regex contract for document find/replace and workspace search (lookaround, named groups) |
@@ -291,7 +293,7 @@ A few mechanisms in the product specification assume browser / Electron technolo
 | Capability area | Reused open-source projects | Sumi's own thin layer |
 | --- | --- | --- |
 | Windows, rendering, controls, accessibility | GPUI + GPUI Kit (`gpui-base`, `gpui-component`) | Shell layout, overlay layering, theme token mapping |
-| Text and parsing | `ropey`, `unicode-segmentation`, `pulldown-cmark`, `encoding_rs`, `chardetng` | Dialect extensions, incremental reparsing, node identity, fidelity-preserving serialization |
+| Text and parsing | `ropey`, `unicode-segmentation`, `unicode-normalization`, `emojis`, `pulldown-cmark`, `encoding_rs`, `chardetng` | Dialect extensions, incremental reparsing, node identity, fidelity-preserving serialization |
 | Editing surfaces | `gpui-base` text host and IME, `gpui-component` code editor | Live Preview block views, markup expansion, dedicated surface switching |
 | Math and diagrams | RaTeX, merman, `pulldown-latex` | Numbering / reference / macro layer, native `flow` / `sequence` ports |
 | Code highlighting | `syntect` + `two-face`, tree-sitter grammars | Language registry and aliases ([Languages and aliases](design/editing.md#languages-aliases)) |

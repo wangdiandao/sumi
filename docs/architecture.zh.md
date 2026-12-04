@@ -44,6 +44,8 @@ Sumi（墨）是一款基于 **Rust** 与 **GPUI（经由 GPUI Kit：`gpui-base`
 | --- | --- | --- | --- |
 | 文本缓冲 | `ropey` | `=2.0.0-beta.1`（与 `gpui-component` 一致） | 权威文本 Rope、Unicode 标量偏移 |
 | 字素与分词 | `unicode-segmentation` | `1.13` | 扩展字素簇边界、整词判定 |
+| 规范化 | `unicode-normalization` | `0.1` | 标题锚点 slug 的 NFC 规范化（理由：标准库不提供 Unicode 规范化） |
+| Emoji 短码 | `emojis` | `0.9` | `:shortcode:` 到 emoji 的静态映射（理由：避免自行维护 Unicode emoji 短码表） |
 | Markdown 解析 | `pulldown-cmark`（offset iterator） | `0.13` | CommonMark 0.31.2 / GFM 词法与源区间；Sumi 在其上实现方言扩展、增量重解析与节点身份 |
 | 编码 | `encoding_rs` + `chardetng` | `0.8` / `1.0` | BOM/UTF-8 判定、约 20 种传统代码页、置信度检测 |
 | 正则 | `fancy-regex` | `0.21` | 文档查找替换与工作区搜索的统一正则合同（前后查找、命名组） |
@@ -291,7 +293,7 @@ crates/sumi-app/src/
 | 能力域 | 复用的开源项目 | Sumi 自研薄层 |
 | --- | --- | --- |
 | 窗口、渲染、控件、无障碍 | GPUI + GPUI Kit（`gpui-base`、`gpui-component`） | 壳层布局、覆盖层层级、主题 Token 映射 |
-| 文本与解析 | `ropey`、`unicode-segmentation`、`pulldown-cmark`、`encoding_rs`、`chardetng` | 方言扩展、增量重解析、节点身份、保真序列化 |
+| 文本与解析 | `ropey`、`unicode-segmentation`、`unicode-normalization`、`emojis`、`pulldown-cmark`、`encoding_rs`、`chardetng` | 方言扩展、增量重解析、节点身份、保真序列化 |
 | 编辑表面 | `gpui-base` 文本宿主与 IME、`gpui-component` 代码编辑器 | 即时预览块视图、标记展开、专用表面切换 |
 | 公式与图表 | RaTeX、merman、`pulldown-latex` | 编号 / 引用 / 宏层、`flow` / `sequence` 原生移植 |
 | 代码高亮 | `syntect` + `two-face`、tree-sitter 语法 | 语言注册表与别名（[语言与别名](design/editing.zh.md#languages-aliases)） |

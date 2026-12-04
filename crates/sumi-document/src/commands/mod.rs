@@ -2,7 +2,7 @@
 //! (`docs/design/editing.md#input-routing-block-level-editing-rules`).
 //!
 //! Each command is a pure function of the document (text, tree, selection,
-//! settings) producing a [`Plan`]; [`execute`] turns plans into one
+//! settings) producing a `Plan`; [`execute`] turns plans into one
 //! transaction. Views only route keys/pointer events to these commands.
 
 mod blocks;

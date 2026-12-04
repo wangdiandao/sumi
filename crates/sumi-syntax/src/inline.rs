@@ -179,10 +179,11 @@ impl Mapper {
                 j += 1;
             }
         }
-        if let Some(last) = byte_to_doc.get_mut(joined_len) {
-            if *last == 0 && joined_len > GUARD.len() {
-                *last = lines.last().map_or(0, |(s, t)| s + t.chars().count());
-            }
+        if let Some(last) = byte_to_doc.get_mut(joined_len)
+            && *last == 0
+            && joined_len > GUARD.len()
+        {
+            *last = lines.last().map_or(0, |(s, t)| s + t.chars().count());
         }
         Self { byte_to_doc }
     }
@@ -324,7 +325,7 @@ pub fn parse_inlines(
                 // pulldown-cmark reports `\*` as text `*` starting after the
                 // backslash; an uncovered backslash right before marks an escape.
                 let escaped = range.start > GUARD.len()
-                    && range.start - 1 >= last_end
+                    && range.start > last_end
                     && src.as_bytes()[range.start - 1] == b'\\'
                     && source
                         .chars()
@@ -615,15 +616,14 @@ fn postprocess(
 fn merge_text(tokens: &mut Vec<InlineToken>) {
     let mut out: Vec<InlineToken> = Vec::with_capacity(tokens.len());
     for t in tokens.drain(..) {
-        if let Some(last) = out.last_mut() {
-            if last.kind == InlineKind::Text
-                && t.kind == InlineKind::Text
-                && last.raw.end == t.raw.start
-            {
-                last.raw.end = t.raw.end;
-                last.content.end = t.content.end;
-                continue;
-            }
+        if let Some(last) = out.last_mut()
+            && last.kind == InlineKind::Text
+            && t.kind == InlineKind::Text
+            && last.raw.end == t.raw.start
+        {
+            last.raw.end = t.raw.end;
+            last.content.end = t.content.end;
+            continue;
         }
         out.push(t);
     }
@@ -681,29 +681,29 @@ fn split_latex_math(tokens: &mut Vec<InlineToken>, doc: &DocText<'_>) {
         }
         let run = tokens[i].raw.start..tokens[j].raw.end;
         let s = doc.slice(run.clone());
-        if let Some(open) = s.find("\\(") {
-            if let Some(close_rel) = s[open + 2..].find("\\)") {
-                let open_s = run.start + s[..open].chars().count();
-                let close_s = open_s + 2 + s[open + 2..open + 2 + close_rel].chars().count();
-                let math = InlineToken {
-                    kind: InlineKind::InlineMath { double: false },
-                    raw: open_s..close_s + 2,
-                    content: open_s + 2..close_s,
-                    children: Vec::new(),
-                };
-                let mut replacement = Vec::new();
-                if open_s > run.start {
-                    replacement.push(text_token(run.start..open_s));
-                }
-                replacement.push(math);
-                if close_s + 2 < run.end {
-                    replacement.push(text_token(close_s + 2..run.end));
-                }
-                let n = replacement.len();
-                tokens.splice(i..=j, replacement);
-                i += n.saturating_sub(1);
-                continue;
+        if let Some(open) = s.find("\\(")
+            && let Some(close_rel) = s[open + 2..].find("\\)")
+        {
+            let open_s = run.start + s[..open].chars().count();
+            let close_s = open_s + 2 + s[open + 2..open + 2 + close_rel].chars().count();
+            let math = InlineToken {
+                kind: InlineKind::InlineMath { double: false },
+                raw: open_s..close_s + 2,
+                content: open_s + 2..close_s,
+                children: Vec::new(),
+            };
+            let mut replacement = Vec::new();
+            if open_s > run.start {
+                replacement.push(text_token(run.start..open_s));
             }
+            replacement.push(math);
+            if close_s + 2 < run.end {
+                replacement.push(text_token(close_s + 2..run.end));
+            }
+            let n = replacement.len();
+            tokens.splice(i..=j, replacement);
+            i += n.saturating_sub(1);
+            continue;
         }
         i = j + 1;
     }
@@ -715,23 +715,23 @@ fn pair_underline(tokens: &mut Vec<InlineToken>, doc: &DocText<'_>) {
     };
     let mut i = 0;
     while i < tokens.len() {
-        if is_tag(&tokens[i], "<u>") {
-            if let Some(off) = tokens[i + 1..].iter().position(|t| is_tag(t, "</u>")) {
-                let j = i + 1 + off;
-                let raw = tokens[i].raw.start..tokens[j].raw.end;
-                let content = tokens[i].raw.end..tokens[j].raw.start;
-                let children: Vec<InlineToken> = tokens.drain(i + 1..j).collect();
-                tokens.drain(i..i + 2);
-                tokens.insert(
-                    i,
-                    InlineToken {
-                        kind: InlineKind::Underline,
-                        raw,
-                        content,
-                        children,
-                    },
-                );
-            }
+        if is_tag(&tokens[i], "<u>")
+            && let Some(off) = tokens[i + 1..].iter().position(|t| is_tag(t, "</u>"))
+        {
+            let j = i + 1 + off;
+            let raw = tokens[i].raw.start..tokens[j].raw.end;
+            let content = tokens[i].raw.end..tokens[j].raw.start;
+            let children: Vec<InlineToken> = tokens.drain(i + 1..j).collect();
+            tokens.drain(i..i + 2);
+            tokens.insert(
+                i,
+                InlineToken {
+                    kind: InlineKind::Underline,
+                    raw,
+                    content,
+                    children,
+                },
+            );
         }
         i += 1;
     }
@@ -894,13 +894,14 @@ fn find_single_delim(
     while let Some(p) = s[from..].find(d) {
         let start = from + p;
         let rest = &s[start + 1..];
-        if !rest.starts_with(d) && !s[..start].ends_with(d) {
-            if let Some(close) = rest.find(d) {
-                let inner = &rest[..close];
-                if !inner.is_empty() && !inner.contains(char::is_whitespace) {
-                    let n = inner.chars().count();
-                    return Some((start, start + close + 2, kind, 1..1 + n));
-                }
+        if !rest.starts_with(d)
+            && !s[..start].ends_with(d)
+            && let Some(close) = rest.find(d)
+        {
+            let inner = &rest[..close];
+            if !inner.is_empty() && !inner.contains(char::is_whitespace) {
+                let n = inner.chars().count();
+                return Some((start, start + close + 2, kind, 1..1 + n));
             }
         }
         from = start + 1;
@@ -1017,20 +1018,20 @@ fn attach_image_attrs(tokens: &mut Vec<InlineToken>, doc: &DocText<'_>) {
         {
             let next = tokens[i + 1].raw.clone();
             let s = doc.slice(next.clone());
-            if s.starts_with('{') {
-                if let Some(close) = s.find('}') {
-                    let n = s[..=close].chars().count();
-                    let attr = next.start..next.start + n;
-                    if let InlineKind::Image { attrs, .. } = &mut tokens[i].kind {
-                        *attrs = Some(attr.clone());
-                    }
-                    tokens[i].raw.end = attr.end;
-                    if attr.end >= next.end {
-                        tokens.remove(i + 1);
-                    } else {
-                        tokens[i + 1].raw.start = attr.end;
-                        tokens[i + 1].content.start = attr.end;
-                    }
+            if s.starts_with('{')
+                && let Some(close) = s.find('}')
+            {
+                let n = s[..=close].chars().count();
+                let attr = next.start..next.start + n;
+                if let InlineKind::Image { attrs, .. } = &mut tokens[i].kind {
+                    *attrs = Some(attr.clone());
+                }
+                tokens[i].raw.end = attr.end;
+                if attr.end >= next.end {
+                    tokens.remove(i + 1);
+                } else {
+                    tokens[i + 1].raw.start = attr.end;
+                    tokens[i + 1].content.start = attr.end;
                 }
             }
         }

@@ -13,15 +13,15 @@ const MD_OPENERS: [(char, char); 3] = [('*', '*'), ('_', '_'), ('`', '`')];
 
 fn pair_for(doc: &Document, c: char) -> Option<char> {
     let s = doc.settings();
-    if s.auto_pair_brackets {
-        if let Some(&(_, close)) = OPENERS.iter().find(|(o, _)| *o == c) {
-            return Some(close);
-        }
+    if s.auto_pair_brackets
+        && let Some(&(_, close)) = OPENERS.iter().find(|(o, _)| *o == c)
+    {
+        return Some(close);
     }
-    if s.auto_pair_markdown {
-        if let Some(&(_, close)) = MD_OPENERS.iter().find(|(o, _)| *o == c) {
-            return Some(close);
-        }
+    if s.auto_pair_markdown
+        && let Some(&(_, close)) = MD_OPENERS.iter().find(|(o, _)| *o == c)
+    {
+        return Some(close);
     }
     None
 }
@@ -64,21 +64,21 @@ pub(crate) fn insert_text(doc: &Document, s: &str, interactive: bool) -> Plan {
     if !sel.is_caret() {
         let range = block_selection_range(doc).unwrap_or_else(|| sel.ordered());
         // Wrap the selection with a pair.
-        if interactive && sel.block.is_none() {
-            if let Some(c) = single {
-                if let Some(close) = pair_for(doc, c) {
-                    let edits = vec![
-                        TextEdit::insert(range.start, c.to_string()),
-                        TextEdit::insert(range.end, close.to_string()),
-                    ];
-                    let (a, f) = if sel.is_backward() {
-                        (range.end + 1, range.start + 1)
-                    } else {
-                        (range.start + 1, range.end + 1)
-                    };
-                    return Plan::edit(edits, Selection::range(a, f));
-                }
-            }
+        if interactive
+            && sel.block.is_none()
+            && let Some(c) = single
+            && let Some(close) = pair_for(doc, c)
+        {
+            let edits = vec![
+                TextEdit::insert(range.start, c.to_string()),
+                TextEdit::insert(range.end, close.to_string()),
+            ];
+            let (a, f) = if sel.is_backward() {
+                (range.end + 1, range.start + 1)
+            } else {
+                (range.start + 1, range.end + 1)
+            };
+            return Plan::edit(edits, Selection::range(a, f));
         }
         let n = s.chars().count();
         return Plan::caret_edit(vec![TextEdit::new(range.clone(), s)], range.start + n);
@@ -86,38 +86,37 @@ pub(crate) fn insert_text(doc: &Document, s: &str, interactive: bool) -> Plan {
 
     let p = sel.focus;
     // Pending zero-length format intent.
-    if let Some(intent) = doc.intent {
-        if intent.at == p && intent.revision == doc.revision() {
-            let (open, close) = intent.format.delimiters_for(&s);
-            let n = s.chars().count();
-            let caret = p + open.chars().count() + n;
+    if let Some(intent) = doc.intent
+        && intent.at == p
+        && intent.revision == doc.revision()
+    {
+        let (open, close) = intent.format.delimiters_for(&s);
+        let n = s.chars().count();
+        let caret = p + open.chars().count() + n;
+        return Plan::Edit {
+            edits: vec![TextEdit::insert(p, format!("{open}{s}{close}"))],
+            selection: Selection::caret(caret),
+            merge: None,
+            origin: Origin::Typing,
+        };
+    }
+    if interactive && let Some(c) = single {
+        // Step over an auto-inserted closer.
+        if doc.autopairs.contains(&p) && text.char_at(p) == Some(c) {
+            return Plan::Select(Selection::caret(p + 1));
+        }
+        if let Some(close) = pair_for(doc, c)
+            && pair_allowed(doc, p, c)
+        {
             return Plan::Edit {
-                edits: vec![TextEdit::insert(p, format!("{open}{s}{close}"))],
-                selection: Selection::caret(caret),
+                edits: vec![TextEdit::insert(p, format!("{c}{close}"))],
+                selection: Selection::caret(p + 1),
                 merge: None,
                 origin: Origin::Typing,
             };
         }
-    }
-    if interactive {
-        if let Some(c) = single {
-            // Step over an auto-inserted closer.
-            if doc.autopairs.contains(&p) && text.char_at(p) == Some(c) {
-                return Plan::Select(Selection::caret(p + 1));
-            }
-            if let Some(close) = pair_for(doc, c) {
-                if pair_allowed(doc, p, c) {
-                    return Plan::Edit {
-                        edits: vec![TextEdit::insert(p, format!("{c}{close}"))],
-                        selection: Selection::caret(p + 1),
-                        merge: None,
-                        origin: Origin::Typing,
-                    };
-                }
-            }
-            if let Some(plan) = smart_punctuation(doc, p, c) {
-                return plan;
-            }
+        if let Some(plan) = smart_punctuation(doc, p, c) {
+            return plan;
         }
     }
     let n = s.chars().count();
@@ -353,30 +352,29 @@ fn enter_paragraph(doc: &Document, leaf: usize, p: usize, shift: bool) -> Plan {
     // New list item when splitting the first paragraph of an item.
     if let Some(item) = b.parent {
         let ib = ctx.block(item);
-        if let BlockKind::ListItem { task } = ib.kind {
-            if ib.children.first() == Some(&leaf) {
-                let list = ib.parent;
-                let (lead, marker) = new_item_marker(doc, item, list, task);
-                let loose = list.is_some_and(|l| {
-                    matches!(ctx.block(l).kind, BlockKind::List { tight: false, .. })
-                });
-                let blank = if loose {
-                    let pfx = ctx.cont_prefix(list);
-                    format!(
-                        "\n{}",
-                        if pfx.contains('>') {
-                            pfx
-                        } else {
-                            pfx.trim_end().to_owned()
-                        }
-                    )
-                } else {
-                    String::new()
-                };
-                let ins = format!("{blank}\n{lead}{marker}");
-                let n = ins.chars().count();
-                return Plan::caret_edit(vec![TextEdit::insert(p, ins)], p + n);
-            }
+        if let BlockKind::ListItem { task } = ib.kind
+            && ib.children.first() == Some(&leaf)
+        {
+            let list = ib.parent;
+            let (lead, marker) = new_item_marker(doc, item, list, task);
+            let loose = list
+                .is_some_and(|l| matches!(ctx.block(l).kind, BlockKind::List { tight: false, .. }));
+            let blank = if loose {
+                let pfx = ctx.cont_prefix(list);
+                format!(
+                    "\n{}",
+                    if pfx.contains('>') {
+                        pfx
+                    } else {
+                        pfx.trim_end().to_owned()
+                    }
+                )
+            } else {
+                String::new()
+            };
+            let ins = format!("{blank}\n{lead}{marker}");
+            let n = ins.chars().count();
+            return Plan::caret_edit(vec![TextEdit::insert(p, ins)], p + n);
         }
     }
     let sep = Ctx::paragraph_sep(&prefix);
@@ -532,16 +530,14 @@ pub(crate) fn backspace(doc: &Document) -> Plan {
         return Plan::Noop;
     }
     // Empty auto-paired pair: delete both sides.
-    if doc.autopairs.contains(&p) {
-        if let (Some(o), Some(c)) = (text.char_before(p), text.char_at(p)) {
-            if OPENERS
-                .iter()
-                .chain(MD_OPENERS.iter())
-                .any(|&(a, b)| a == o && b == c)
-            {
-                return Plan::caret_edit(vec![TextEdit::delete(p - 1..p + 1)], p - 1);
-            }
-        }
+    if doc.autopairs.contains(&p)
+        && let (Some(o), Some(c)) = (text.char_before(p), text.char_at(p))
+        && OPENERS
+            .iter()
+            .chain(MD_OPENERS.iter())
+            .any(|&(a, b)| a == o && b == c)
+    {
+        return Plan::caret_edit(vec![TextEdit::delete(p - 1..p + 1)], p - 1);
     }
     if let Some(leaf) = ctx.leaf_at(p) {
         let b = ctx.block(leaf);

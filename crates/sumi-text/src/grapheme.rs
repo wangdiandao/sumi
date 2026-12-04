@@ -89,8 +89,7 @@ pub fn next_word_boundary(text: &str, offset: usize) -> usize {
 pub fn prev_word_boundary(text: &str, offset: usize) -> usize {
     word_segments(text)
         .into_iter()
-        .filter(|&(start, _, wordy)| wordy && start < offset)
-        .last()
+        .rfind(|&(start, _, wordy)| wordy && start < offset)
         .map_or(0, |(start, _, _)| start)
 }
 
