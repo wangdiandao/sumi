@@ -1,0 +1,304 @@
+//! Startup: single instance and argument forwarding (A12), settings and
+//! theme loading, GPUI initialization, and opening the first windows
+//! (`docs/design/product.md#startup-restoration`).
+
+use crate::commands;
+use crate::shell::state::AppState;
+use crate::shell::window::SumiWindow;
+use gpui_kit::component::GlobalState;
+use gpui_kit::*;
+use rust_i18n::t;
+use std::path::Path;
+use std::process::ExitCode;
+use std::time::Duration;
+use sumi_config::{AdvancedConfig, AppDirs, Keymap, Preferences};
+use sumi_host::{InstanceName, LaunchRequest, Startup};
+use sumi_persist::{LoadOptions, Session};
+use sumi_theme::ThemeRegistry;
+use sumi_workspace::{PathCase, RecentItems};
+
+fn load_preferences(dirs: Option<&AppDirs>) -> Preferences {
+    let Some(dirs) = dirs else {
+        return sumi_config::first_install();
+    };
+    match std::fs::read_to_string(dirs.preferences()) {
+        Ok(text) => sumi_config::load_preferences(&text).0,
+        Err(_) => {
+            let prefs = sumi_config::first_install();
+            if std::fs::create_dir_all(dirs.root()).is_ok() {
+                let _ = std::fs::write(dirs.preferences(), sumi_config::save_preferences(&prefs));
+            }
+            prefs
+        }
+    }
+}
+
+/// Entry point.
+pub fn run() -> ExitCode {
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let parsed = sumi_host::parse_launch_args(std::env::args_os().skip(1), &cwd);
+    let primary = match InstanceName::new("sumi")
+        .and_then(|name| sumi_host::acquire(&name, &parsed.request, sumi_host::FORWARD_TIMEOUT))
+    {
+        Ok(Startup::Forwarded) => return ExitCode::SUCCESS,
+        Ok(Startup::Primary(primary)) => Some(primary),
+        // Single-instance failures never block editing: run standalone.
+        Err(_) => None,
+    };
+
+    let dirs = AppDirs::system();
+    let prefs = load_preferences(dirs.as_ref());
+    rust_i18n::set_locale(crate::settings::ui_locale(&prefs));
+    let advanced = dirs
+        .as_ref()
+        .and_then(|d| std::fs::read_to_string(d.conf_user()).ok())
+        .map_or_else(AdvancedConfig::default, |text| {
+            AdvancedConfig::parse(&text).0
+        });
+    let keymap = Keymap::new(&advanced.key_binding);
+    let themes = dirs.as_ref().map_or_else(ThemeRegistry::builtin, |d| {
+        ThemeRegistry::load_dir(&d.themes()).0
+    });
+    let recent = dirs.as_ref().map_or_else(RecentItems::default, |d| {
+        RecentItems::load(&d.recent_items(), PathCase::native()).0
+    });
+    let request = parsed.request;
+
+    gpui_kit::application().run(move |cx| {
+        gpui_kit::init(cx);
+        let state = AppState::new(prefs, dirs, themes, recent, keymap);
+        crate::theme::apply_ui(&state.theme, None, cx);
+        cx.bind_keys(sumi_editor::bindings());
+        let bindings = commands::bindings(&state.keymap, cx);
+        cx.bind_keys(bindings);
+        cx.set_global(state);
+        refresh_menus(cx);
+        handle_launch(&request, cx);
+        if let Some(primary) = primary {
+            listen_for_launches(primary, cx);
+        }
+        cx.on_window_closed(|cx, _| {
+            if cx.windows().is_empty() {
+                cx.quit();
+            }
+        })
+        .detach();
+    });
+    ExitCode::SUCCESS
+}
+
+fn listen_for_launches(primary: Box<sumi_host::PrimaryInstance>, cx: &mut App) {
+    let Ok((server, rx)) = primary.serve_channel() else {
+        return;
+    };
+    cx.spawn(async move |cx| {
+        let _server = server;
+        loop {
+            cx.background_executor()
+                .timer(Duration::from_millis(100))
+                .await;
+            while let Ok(req) = rx.try_recv() {
+                cx.update(|cx| handle_launch(&req, cx));
+            }
+        }
+    })
+    .detach();
+}
+
+/// Opens what a launch asked for: its paths, or one blank untitled
+/// document (`docs/design/product.md#launch-arguments-file-associations`).
+pub fn handle_launch(req: &LaunchRequest, cx: &mut App) {
+    // Folders become workspaces in 0.0.3; until then only files open.
+    let files: Vec<_> = req.paths.iter().filter(|p| !p.is_dir()).collect();
+    if files.is_empty() {
+        open_untitled(cx);
+        return;
+    }
+    for p in files {
+        open_path(p, None, cx);
+    }
+}
+
+fn window_options(cx: &App) -> WindowOptions {
+    WindowOptions {
+        titlebar: Some(TitlebarOptions {
+            title: Some(t!("app.name").to_string().into()),
+            ..Default::default()
+        }),
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None,
+            size(px(1000.), px(720.)),
+            cx,
+        ))),
+        window_min_size: Some(size(px(400.), px(300.))),
+        ..Default::default()
+    }
+}
+
+/// Opens a window for a session.
+pub fn open_window(session: Session, cx: &mut App) {
+    let opened = gpui_kit::open_window(window_options(cx), cx, |window, cx| {
+        let view = cx.new(|cx| SumiWindow::new(session, window, cx));
+        let weak = view.downgrade();
+        window.on_window_should_close(cx, move |window, cx| {
+            weak.update(cx, |v, cx| {
+                if v.editor().read(cx).document().is_dirty()
+                    || v.editor().read(cx).has_composition()
+                {
+                    v.after_composition(window, cx, SumiWindow::request_close);
+                    false
+                } else {
+                    true
+                }
+            })
+            .unwrap_or(true)
+        });
+        view.update(cx, |v, cx| v.focus_editor(window, cx));
+        view
+    });
+    if let Ok((handle, view)) = opened {
+        cx.update_global::<AppState, _>(|s, _| s.windows.push((handle, view.downgrade())));
+    }
+}
+
+/// "File → New": a new window with a blank untitled document.
+pub fn open_untitled(cx: &mut App) {
+    let session = cx.update_global::<AppState, _>(|s, _| {
+        let id = s.next_document_id();
+        Session::untitled(id, &s.prefs, crate::settings::edit_settings(&s.prefs))
+    });
+    open_window(session, cx);
+}
+
+fn window_with_path(path: &Path, cx: &mut App) -> Option<AnyWindowHandle> {
+    let canonical = std::fs::canonicalize(path).ok();
+    let windows = AppState::get(cx).windows.clone();
+    windows.into_iter().find_map(|(handle, view)| {
+        let p = view.upgrade()?.read(cx).path(cx)?;
+        let same = canonical.as_ref().is_some_and(|c| *c == p) || p == path;
+        same.then_some(handle)
+    })
+}
+
+/// Opens a file: switches to the window that already has it; otherwise
+/// loads it into `prefer` when that window holds a pristine untitled
+/// document, else into a new window (`docs/design/workspace.md#window-model`).
+pub fn open_path(path: &Path, prefer: Option<AnyWindowHandle>, cx: &mut App) {
+    if let Some(handle) = window_with_path(path, cx) {
+        let _ = handle.update(cx, |_, window, _| window.activate_window());
+        return;
+    }
+    let (result, ok_label) = cx.update_global::<AppState, _>(|s, _| {
+        let id = s.next_document_id();
+        let opts = LoadOptions::from_prefs(&s.prefs);
+        let settings = crate::settings::edit_settings(&s.prefs);
+        (
+            s.persistence.open(id, path, &opts, settings),
+            t!("dialog.ok").to_string(),
+        )
+    });
+    let session = match result {
+        Ok((session, _warnings)) => session,
+        Err(err) => {
+            let name = path.file_name().map_or_else(
+                || path.display().to_string(),
+                |n| n.to_string_lossy().into_owned(),
+            );
+            let msg = t!("error.open_failed", name = name).to_string();
+            let detail = format!("{err} ({})", err.code());
+            let target = prefer.or_else(|| cx.windows().first().copied());
+            if let Some(w) = target {
+                let _ = w.update(cx, |_, window, cx| {
+                    drop(window.prompt(
+                        PromptLevel::Critical,
+                        &msg,
+                        Some(&detail),
+                        &[ok_label.as_str()],
+                        cx,
+                    ));
+                });
+            }
+            cx.update_global::<AppState, _>(|s, _| {
+                s.recent.remove(sumi_workspace::RecentKind::File, path);
+                s.save_recent();
+            });
+            refresh_menus(cx);
+            return;
+        }
+    };
+    if let Some(p) = session.document().path().cloned() {
+        cx.update_global::<AppState, _>(|s, _| s.record_recent(&p));
+    }
+    let target = prefer.and_then(|h| {
+        let view = AppState::get(cx)
+            .windows
+            .iter()
+            .find(|(w, _)| *w == h)
+            .and_then(|(_, v)| v.upgrade())?;
+        view.read(cx).is_pristine(cx).then_some((h, view))
+    });
+    match target {
+        Some((handle, view)) => {
+            let _ = handle.update(cx, |_, window, cx| {
+                view.update(cx, |v, cx| v.replace_session(session, window, cx));
+            });
+        }
+        None => open_window(session, cx),
+    }
+    refresh_menus(cx);
+}
+
+/// Rebuilds the menus of all windows (recent files, themes).
+pub fn refresh_menus(cx: &mut App) {
+    let (recent, themes, current) = cx.update_global::<AppState, _>(|s, _| {
+        let themes: Vec<(String, String)> = s
+            .themes
+            .list()
+            .map(|info| {
+                let name = if info.builtin {
+                    t!(format!("theme.{}", info.id)).to_string()
+                } else {
+                    info.name.clone()
+                };
+                (info.id.clone(), name)
+            })
+            .collect();
+        (s.recent_files(), themes, s.theme_id.clone())
+    });
+    let menus = commands::menus(&recent, &themes, &current);
+    GlobalState::global_mut(cx).set_app_menus(menus.into_iter().map(Menu::owned).collect());
+    cx.set_menus(commands::menus(&recent, &themes, &current));
+    let windows = AppState::get(cx).windows.clone();
+    for (_, view) in windows {
+        if let Some(view) = view.upgrade() {
+            view.update(cx, |v, cx| v.reload_menus(cx));
+        }
+    }
+}
+
+/// Switches the theme and stores the choice in Preferences.
+pub fn set_theme(id: &str, window: &mut Window, cx: &mut App) {
+    let theme = cx.update_global::<AppState, _>(|s, _| {
+        let resolved = match &s.dirs {
+            Some(dirs) => s.themes.load(&dirs.themes(), id),
+            None => s.themes.resolve(id, None, None),
+        };
+        s.theme_id = resolved.id.clone();
+        s.theme = resolved.theme.clone();
+        s.prefs.appearance.theme = resolved.id;
+        if let Some(dirs) = &s.dirs {
+            let _ = std::fs::write(dirs.preferences(), sumi_config::save_preferences(&s.prefs));
+        }
+        resolved.theme
+    });
+    crate::theme::apply_ui(&theme, Some(window), cx);
+    let windows = AppState::get(cx).windows.clone();
+    for (handle, view) in windows {
+        if let Some(view) = view.upgrade() {
+            let _ = handle.update(cx, |_, window, cx| {
+                view.update(cx, |v, cx| v.refresh_style(window, cx));
+            });
+        }
+    }
+    refresh_menus(cx);
+}
