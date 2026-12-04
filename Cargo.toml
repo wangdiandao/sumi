@@ -47,6 +47,9 @@ rust-i18n = "4.2"
 sys-locale = "0.3"
 interprocess = "2.4"
 ignore = "0.4"
+notify = "9"
+trash = "5"
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 grep-searcher = "0.1"
 grep-matcher = "0.1"
 
