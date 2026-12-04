@@ -406,14 +406,23 @@ mod tests {
     #[test]
     fn simple_inline_html_is_kept() {
         let f = parse_fragment(
-            r#"<u>a</u><kbd>Ctrl</kbd><span style="color:red">r</span><br><img src="a.png" alt="x"><a href="https://x.org" title="t">l</a>"#,
+            r#"<u>a</u><kbd>Ctrl</kbd><span style="color:red">r</span><br><img src="a.png" alt="x"><a href="https://x.org" title="t">l</a><b>b</b><i>i</i>"#,
         );
         assert!(f.diagnostics.is_empty(), "{:?}", f.diagnostics);
         assert!(f.is_inline());
         let tags: Vec<_> = f.nodes.iter().map(|n| el(n).tag).collect();
         assert_eq!(
             tags,
-            [Tag::U, Tag::Kbd, Tag::Span, Tag::Br, Tag::Img, Tag::A]
+            [
+                Tag::U,
+                Tag::Kbd,
+                Tag::Span,
+                Tag::Br,
+                Tag::Img,
+                Tag::A,
+                Tag::B,
+                Tag::I
+            ]
         );
         assert_eq!(el(&f.nodes[2]).style("color"), Some("red"));
         assert_eq!(el(&f.nodes[4]).attr("src"), Some("a.png"));

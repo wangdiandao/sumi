@@ -303,7 +303,7 @@ Undo后发生新内容编辑必须丢弃被分叉的Redo分支。来自磁盘的
 
 语言注册表包含约110种高亮模式、约190个可选语言名（含别名），至少覆盖纯文本以及JSON、JavaScript、TypeScript/TSX、HTML、XML、CSS/SCSS/Less、SQL、Python、Java、C、C++、C#、Go、Rust、Shell、PowerShell、批处理、YAML、TOML、Markdown、LaTeX、Ruby、PHP、Swift、Kotlin、Lua、R、Dockerfile、Diff。
 
-> **技术栈适配（A5）**：高亮模式由 gpui-component 高亮器（syntect + two-face 语法集）提供，覆盖约110种模式，见[系统架构](../architecture.zh.md#a5)。
+> **技术栈适配（A5）**：高亮模式由 gpui-component 高亮器（syntect + two-face 语法集）提供，覆盖约110种模式；该语法集没有 PowerShell 语法，PowerShell 可识别但不高亮，见[系统架构](../architecture.zh.md#a5)。
 
 固定别名：js→javascript、ts→typescript、htmlmixed→html、sh/bash→shell、py→python、cpp/cc→c++、csharp/c#→c#、tex→latex、cmd/bat→batch、docker→dockerfile。匹配不区分大小写，保留用户信息行原形式。语言名为`sequence`、`flow`、`mermaid`（图表开启时）或`math`（代码块数学开启时）的围栏交给对应渲染器。
 

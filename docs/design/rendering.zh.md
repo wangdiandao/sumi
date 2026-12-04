@@ -245,7 +245,7 @@
 
 ### 5.2 允许标签与属性
 
-允许标签集：p、div、span、br、hr、h1—h6、blockquote、pre、code、em、strong、del、s、u、sup、sub、mark、kbd、samp、small、ul、ol、li、dl、dt、dd、table、thead、tbody、tfoot、tr、th、td、caption、figure、figcaption、a、img、audio、video、source、track、details、summary、iframe。
+允许标签集：p、div、span、br、hr、h1—h6、blockquote、pre、code、em、strong、b、i、del、s、u、sup、sub、mark、kbd、samp、small、ul、ol、li、dl、dt、dd、table、thead、tbody、tfoot、tr、th、td、caption、figure、figcaption、a、img、audio、video、source、track、details、summary、iframe。
 
 允许通用属性：class、id、title、lang、dir、role、style 和 ARIA 属性。媒体允许 src、alt、width、height、controls、poster；链接允许 href/title；表格允许 colspan/rowspan 用于 HTML 块内部显示。媒体与 `<track>` 的相对路径按文档目录解析。
 

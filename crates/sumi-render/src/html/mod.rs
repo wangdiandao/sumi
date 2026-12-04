@@ -281,6 +281,8 @@ tags! {
     Code = "code", true;
     Em = "em", true;
     Strong = "strong", true;
+    B = "b", true;
+    I = "i", true;
     Del = "del", true;
     S = "s", true;
     U = "u", true;
