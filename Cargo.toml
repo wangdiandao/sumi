@@ -39,6 +39,7 @@ sha2 = "0.11"
 pretty_assertions = "1"
 emojis = "0.9"
 interprocess = "2.4"
+ureq = { version = "3.5", default-features = false, features = ["rustls"] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"
