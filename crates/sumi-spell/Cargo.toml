@@ -1,0 +1,23 @@
+[package]
+name = "sumi-spell"
+description = "Sumi spell checking: Hunspell dictionaries, user dictionary and language detection"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+sumi-config.workspace = true
+spellbook.workspace = true
+whatlang.workspace = true
+unicode-segmentation.workspace = true
+thiserror.workspace = true
+tempfile.workspace = true
+
+[dev-dependencies]
+pretty_assertions.workspace = true
+
+[lints]
+workspace = true

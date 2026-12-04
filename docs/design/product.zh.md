@@ -134,7 +134,7 @@ Sumi 是跨平台、高性能、轻量的即时预览 Markdown 编辑器。主�
 
 > **技术栈适配（A9）**：经典样式保留系统原生标题栏，菜单栏由 gpui-component `AppMenuBar` 绘制在标题栏下方（macOS 使用由同一命令表生成的原生应用菜单）；一体化样式的自绘标题区使用 gpui-component `TitleBar`，详见[系统架构 · A9](../architecture.zh.md#a9)。
 
-> **技术栈适配（A8）**：拼写检查使用 `spellbook`（纯 Rust、兼容 Hunspell），随包内置 en_US 词典，其他 `.aff`/`.dic` 词典按需下载，详见[系统架构 · A8](../architecture.zh.md#a8)。
+> **技术栈适配（A8）**：拼写检查使用 `spellbook`（纯 Rust、兼容 Hunspell），随包内置 en_US 与 en_GB 词典，其他 `.aff`/`.dic` 词典按需下载，详见[系统架构 · A8](../architecture.zh.md#a8)。
 
 > **技术栈适配（A1）**：“自定义样式”指用户主题覆盖文件 `themes/base.user.json` 与 `themes/<theme-id>.user.json`（取代 user.css），详见[系统架构 · A1](../architecture.zh.md#a1)。
 

@@ -39,6 +39,8 @@ sha2 = "0.11"
 pretty_assertions = "1"
 emojis = "0.9"
 interprocess = "2.4"
+spellbook = "0.4"
+whatlang = "0.18"
 
 [workspace.lints.rust]
 unsafe_code = "deny"
