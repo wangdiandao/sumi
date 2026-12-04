@@ -1,0 +1,23 @@
+[package]
+name = "sumi-document"
+description = "Sumi document sessions: transactions, history, editing commands, outline and search"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+sumi-text.workspace = true
+sumi-syntax.workspace = true
+unicode-normalization.workspace = true
+fancy-regex.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+sumi-syntax.workspace = true
+pretty_assertions.workspace = true
+
+[lints]
+workspace = true
