@@ -2,6 +2,7 @@
 //! (`docs/design/acceptance.md#ordinary-input-structure-vectors`,
 //! `#table-mode-history-vectors`).
 
+#![allow(clippy::unwrap_used, clippy::expect_used)] // test helpers outside #[test]
 use pretty_assertions::assert_eq;
 use sumi_document::{
     BlockCommand, Command, Document, DocumentId, EditSettings, InlineFormat, Selection,

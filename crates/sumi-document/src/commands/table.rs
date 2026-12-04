@@ -66,7 +66,7 @@ fn locate(doc: &Document) -> Option<TablePos> {
             let rb = ctx.block(r);
             text.line_start(rb.range.start) <= p && p <= text.line_end(rb.range.start)
         })
-        .or_else(|| {
+        .or({
             // On the delimiter row: treat as header.
             Some(0)
         })?;

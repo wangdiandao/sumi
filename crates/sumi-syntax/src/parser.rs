@@ -7,6 +7,9 @@
 //! math, tables, footnote definitions, `[TOC]`, callouts) hook into the same
 //! loop. Ranges are tracked in bytes and converted to scalar offsets at the end.
 
+// A block's content lines are a list of ranges; one-line blocks hold one.
+#![allow(clippy::single_range_in_vec_init)]
+
 use crate::ParseOptions;
 use crate::block::{Align, BlockKind, CalloutKind, MathDelimiter};
 use crate::html_block::{HtmlEnd, html_block_ends, html_block_start};
@@ -334,10 +337,10 @@ impl<'a> BlockParser<'a> {
         if !started_new {
             self.close_unmatched();
         }
-        if self.blank {
-            if let Some(&last) = self.blocks[container].children.last() {
-                self.blocks[last].last_line_blank = true;
-            }
+        if self.blank
+            && let Some(&last) = self.blocks[container].children.last()
+        {
+            self.blocks[last].last_line_blank = true;
         }
         if self.line_consumed_marker {
             return;
@@ -370,10 +373,10 @@ impl<'a> BlockParser<'a> {
             }
             BlockKind::HtmlBlock => {
                 self.add_literal_line(container);
-                if let Some(end) = self.blocks[container].html_end {
-                    if html_block_ends(&self.src[self.line_start..self.line_end], end) {
-                        self.finalize(container);
-                    }
+                if let Some(end) = self.blocks[container].html_end
+                    && html_block_ends(&self.src[self.line_start..self.line_end], end)
+                {
+                    self.finalize(container);
                 }
             }
             BlockKind::Paragraph => {
@@ -560,24 +563,24 @@ impl<'a> BlockParser<'a> {
         if self.line_start == 0 && container == 0 && self.front_matter_close.is_some() {
             return self.start_front_matter();
         }
-        if first == b'`' || first == b'~' {
-            if let Some(r) = self.start_code_fence() {
-                return Some(r);
-            }
+        if (first == b'`' || first == b'~')
+            && let Some(r) = self.start_code_fence()
+        {
+            return Some(r);
         }
-        if first == b'$' || first == b'\\' {
-            if let Some(r) = self.start_math_block() {
-                return Some(r);
-            }
+        if (first == b'$' || first == b'\\')
+            && let Some(r) = self.start_math_block()
+        {
+            return Some(r);
         }
-        if first == b'<' {
-            if let Some(end) = html_block_start(rest, in_paragraph) {
-                self.close_unmatched();
-                let start = self.pos;
-                let idx = self.add_child(BlockKind::HtmlBlock, start);
-                self.blocks[idx].html_end = Some(end);
-                return Some((idx, true));
-            }
+        if first == b'<'
+            && let Some(end) = html_block_start(rest, in_paragraph)
+        {
+            self.close_unmatched();
+            let start = self.pos;
+            let idx = self.add_child(BlockKind::HtmlBlock, start);
+            self.blocks[idx].html_end = Some(end);
+            return Some((idx, true));
         }
         if first == b'>' {
             self.close_unmatched();
@@ -613,15 +616,16 @@ impl<'a> BlockParser<'a> {
         if let Some(r) = self.start_list_item(container) {
             return Some(r);
         }
-        if first == b'#' {
-            if let Some(r) = self.start_atx() {
-                return Some(r);
-            }
+        if first == b'#'
+            && let Some(r) = self.start_atx()
+        {
+            return Some(r);
         }
-        if first == b'[' && self.opts.footnotes {
-            if let Some(r) = self.start_footnote_def() {
-                return Some(r);
-            }
+        if first == b'['
+            && self.opts.footnotes
+            && let Some(r) = self.start_footnote_def()
+        {
+            return Some(r);
         }
         None
     }
@@ -683,11 +687,9 @@ impl<'a> BlockParser<'a> {
         // Only a block when a closing line exists; an unclosed `$$` stays text
         // so that it never swallows the rest of the document.
         let after = self.src.get(self.line_end + 1..).unwrap_or("");
-        let has_closer = after.split('\n').any(|line| {
-            line.trim_start_matches(|c: char| c == '>' || c == ' ' || c == '\t')
-                .trim_end()
-                == closer
-        });
+        let has_closer = after
+            .split('\n')
+            .any(|line| line.trim_start_matches(['>', ' ', '\t']).trim_end() == closer);
         if !has_closer || self.line_end >= self.src.len() {
             return None;
         }
@@ -912,13 +914,13 @@ impl<'a> BlockParser<'a> {
         }
         let mut aux = content_start + content.len()..content_start + content.len();
         // Attribute block `{#id .class key=value}` at the end.
-        if content.ends_with('}') {
-            if let Some(open) = content.rfind('{') {
-                let attr = &content[open..];
-                if open > 0 && content[..open].ends_with(' ') && !attr[1..].contains('{') {
-                    aux = content_start + open..content_start + content.len();
-                    content = content[..open].trim_end();
-                }
+        if content.ends_with('}')
+            && let Some(open) = content.rfind('{')
+        {
+            let attr = &content[open..];
+            if open > 0 && content[..open].ends_with(' ') && !attr[1..].contains('{') {
+                aux = content_start + open..content_start + content.len();
+                content = content[..open].trim_end();
             }
         }
         let b = &mut self.blocks[idx];
@@ -1156,24 +1158,24 @@ impl<'a> BlockParser<'a> {
         };
         if let Some(p) = first_para {
             let line0 = self.blocks[p].lines[0].clone();
-            if line0.start == marker_end || self.blocks[p].start == marker_end {
-                if let Some(checked) = check_at(self.src, line0.start) {
-                    let box_range = line0.start..line0.start + 3;
-                    let text = &self.src[box_range.end..line0.end];
-                    let skip = text.len() - text.trim_start().len();
-                    let new_start = box_range.end + skip;
-                    self.blocks[idx].kind = BlockKind::ListItem {
-                        task: Some(checked),
-                    };
-                    self.blocks[idx].aux = box_range;
-                    let pb = &mut self.blocks[p];
-                    if new_start >= line0.end && pb.lines.len() == 1 {
-                        // Only the checkbox: the item has no paragraph.
-                        self.remove_block(p);
-                    } else {
-                        pb.lines[0].start = new_start.min(line0.end);
-                        pb.start = pb.lines[0].start;
-                    }
+            if (line0.start == marker_end || self.blocks[p].start == marker_end)
+                && let Some(checked) = check_at(self.src, line0.start)
+            {
+                let box_range = line0.start..line0.start + 3;
+                let text = &self.src[box_range.end..line0.end];
+                let skip = text.len() - text.trim_start().len();
+                let new_start = box_range.end + skip;
+                self.blocks[idx].kind = BlockKind::ListItem {
+                    task: Some(checked),
+                };
+                self.blocks[idx].aux = box_range;
+                let pb = &mut self.blocks[p];
+                if new_start >= line0.end && pb.lines.len() == 1 {
+                    // Only the checkbox: the item has no paragraph.
+                    self.remove_block(p);
+                } else {
+                    pb.lines[0].start = new_start.min(line0.end);
+                    pb.start = pb.lines[0].start;
                 }
             }
         }
@@ -1283,10 +1285,10 @@ pub(crate) fn split_cells(row: &str) -> Vec<Cell> {
         i += 1;
     }
     let end = len.min(row.len());
-    if cell_start < end || cells.is_empty() || !row[..end].ends_with('|') {
-        if !(cell_start >= end && row[..end].ends_with('|')) {
-            cells.push(make_cell(row, cell_start, end));
-        }
+    if (cell_start < end || cells.is_empty() || !row[..end].ends_with('|'))
+        && !(cell_start >= end && row[..end].ends_with('|'))
+    {
+        cells.push(make_cell(row, cell_start, end));
     }
     // An unterminated code span or math may have swallowed pipes; retry plainly.
     if (in_code.is_some() || in_math) && cells.len() <= 1 {
@@ -1480,28 +1482,29 @@ pub(crate) fn parse_link_ref_def(src: &str, lines: &[Range<usize>]) -> Option<(u
     let (ti, _) = skip_ws(i, true);
     let mut title = String::new();
     let mut end = None;
-    if ti > after_dest && ti < b.len() {
-        if let Some(&q) = b.get(ti) {
-            let close = match q {
-                b'"' => Some(b'"'),
-                b'\'' => Some(b'\''),
-                b'(' => Some(b')'),
-                _ => None,
-            };
-            if let Some(close) = close {
-                let mut j = ti + 1;
-                while j < b.len() && b[j] != close {
-                    if b[j] == b'\\' {
-                        j += 1;
-                    }
+    if ti > after_dest
+        && ti < b.len()
+        && let Some(&q) = b.get(ti)
+    {
+        let close = match q {
+            b'"' => Some(b'"'),
+            b'\'' => Some(b'\''),
+            b'(' => Some(b')'),
+            _ => None,
+        };
+        if let Some(close) = close {
+            let mut j = ti + 1;
+            while j < b.len() && b[j] != close {
+                if b[j] == b'\\' {
                     j += 1;
                 }
-                if j < b.len() {
-                    if let Some(e) = end_of_line(j + 1) {
-                        title = s[ti + 1..j].to_owned();
-                        end = Some(e);
-                    }
-                }
+                j += 1;
+            }
+            if j < b.len()
+                && let Some(e) = end_of_line(j + 1)
+            {
+                title = s[ti + 1..j].to_owned();
+                end = Some(e);
             }
         }
     }

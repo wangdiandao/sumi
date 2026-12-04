@@ -312,8 +312,6 @@ impl SyntaxTree {
             change,
             ids,
             revision,
-            new_text,
-            &index,
             &mut used,
             &mut diff,
         );
@@ -432,8 +430,6 @@ impl SyntaxTree {
         change: TextChange,
         ids: &mut IdAllocator,
         revision: u64,
-        new_text: &str,
-        index: &ScalarIndex<'_>,
         used: &mut HashSet<NodeId>,
         diff: &mut TreeDiff,
     ) {
@@ -447,10 +443,10 @@ impl SyntaxTree {
                     && mapped <= nb.range.end.max(nb.range.start)
                     && ob.kind.is_container() == nb.kind.is_container()
             });
-            if let Some(t) = target {
-                if assigned[t].is_none() {
-                    assigned[t] = Some(o);
-                }
+            if let Some(t) = target
+                && assigned[t].is_none()
+            {
+                assigned[t] = Some(o);
             }
         }
         for (pos, &n) in new_list.iter().enumerate() {
@@ -479,8 +475,6 @@ impl SyntaxTree {
                         change,
                         ids,
                         revision,
-                        new_text,
-                        index,
                         used,
                         diff,
                     );
@@ -498,8 +492,6 @@ impl SyntaxTree {
                         change,
                         ids,
                         revision,
-                        new_text,
-                        index,
                         used,
                         diff,
                     );
@@ -596,7 +588,6 @@ impl SyntaxTree {
     }
 
     /// Whether every node invariant holds (`docs/design/document.md#document-invariants`).
-    #[must_use]
     pub fn check_invariants(&self) -> Result<(), String> {
         let mut seen = HashSet::new();
         for (i, b) in self.blocks.iter().enumerate() {

@@ -234,8 +234,8 @@ fn toggle_quote(doc: &Document) -> Plan {
             let le = text.line_end(ls);
             let line = text.slice(ls..le);
             let after_prefix: String = line.chars().skip(col).collect();
-            if after_prefix.starts_with('>') {
-                let n = 1 + usize::from(after_prefix[1..].starts_with(' '));
+            if let Some(rest) = after_prefix.strip_prefix('>') {
+                let n = 1 + usize::from(rest.starts_with(' '));
                 edits.push(TextEdit::delete(ls + col..ls + col + n));
             }
         }
@@ -518,15 +518,14 @@ pub(crate) fn select_line(doc: &Document) -> Plan {
     let p = doc.selection().focus;
     let ctx = Ctx::new(doc);
     // Exclude container prefixes and leaf markers from the visual line.
-    if let Some(leaf) = ctx.leaf_at(p) {
-        if let Some(l) = ctx
+    if let Some(leaf) = ctx.leaf_at(p)
+        && let Some(l) = ctx
             .block(leaf)
             .lines
             .iter()
             .find(|l| l.start <= p && p <= l.end)
-        {
-            return Plan::Select(Selection::range(l.start, l.end));
-        }
+    {
+        return Plan::Select(Selection::range(l.start, l.end));
     }
     Plan::Select(Selection::range(text.line_start(p), text.line_end(p)))
 }
@@ -554,12 +553,11 @@ pub(crate) fn select_style_range(doc: &Document) -> Plan {
     fn innermost(toks: &[InlineToken], p: usize) -> Option<&InlineToken> {
         for t in toks {
             if t.raw.start <= p && p <= t.raw.end {
-                if let Some(inner) = innermost(&t.children, p) {
-                    if inner.kind.is_format()
-                        || matches!(inner.kind, sumi_syntax::InlineKind::Link { .. })
-                    {
-                        return Some(inner);
-                    }
+                if let Some(inner) = innermost(&t.children, p)
+                    && (inner.kind.is_format()
+                        || matches!(inner.kind, sumi_syntax::InlineKind::Link { .. }))
+                {
+                    return Some(inner);
                 }
                 if t.kind.is_format() || matches!(t.kind, sumi_syntax::InlineKind::Link { .. }) {
                     return Some(t);
