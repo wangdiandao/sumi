@@ -285,6 +285,7 @@ crates/sumi-app/src/
 | <a id="a18"></a>A18 | Electron 提供的 macOS 文档版本（浏览所有版本 / 恢复到） | `sumi-host` macOS 平台层经 `objc2-foundation` 接入 NSFileVersion | 无 |
 | <a id="a19"></a>A19 | Chromium 开发者工具、“检查元素” | 启用调试时打开 GPUI 界面检查器（`gpui-kit` `inspector` 特性），否则菜单项禁用 | 发布构建默认不提供检查器 |
 | <a id="a20"></a>A20 | 网页图标字体 | 随应用分发的 SVG 图标集（`gpui-component` `Icon` + GPUI Kit 资源，另加 Sumi 自有图标） | 尺寸与颜色规则不变 |
+| <a id="a21"></a>A21 | Electron 主进程与宿主能力（打开、保存、备份、监视、导出）的跨进程 IPC | 同进程宿主层：[逻辑宿主能力](design/workspace.zh.md#logical-host-capabilities) 以类型化 Rust API 提供（`sumi-host` 合同，文件访问经 `sumi-persist` / `sumi-workspace` 的文件系统边界），不走 IPC 消息 | 无：请求身份、校验与错误合同不变 |
 
 <a id="ecosystem-reuse"></a>
 
