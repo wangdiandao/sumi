@@ -470,10 +470,23 @@ impl Render for SumiWindow {
             // The drawn menu bar (A9) fills its parent, so it gets a fixed row.
             root = root.child(div().flex_none().w_full().h(px(30.)).child(bar.clone()));
         }
+        // The find bar overlays the top edge of the content viewport.
+        let mut content = div()
+            .flex_1()
+            .min_h_0()
+            .relative()
+            .child(self.editor.clone());
         if let Some((bar, _)) = &self.find_bar {
-            root = root.child(div().flex_none().w_full().child(bar.clone()));
+            content = content.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .child(bar.clone()),
+            );
         }
-        root = root.child(div().flex_1().min_h_0().child(self.editor.clone()));
+        root = root.child(content);
         if self.show_status_bar {
             root = root.child(div().flex_none().w_full().child(self.status_bar.clone()));
         }

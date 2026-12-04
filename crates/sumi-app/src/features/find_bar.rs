@@ -10,6 +10,7 @@
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::*;
 use rust_i18n::t;
@@ -46,6 +47,8 @@ pub struct FindBar {
     truncated: bool,
     current: Option<usize>,
     status: Option<String>,
+    /// The message row offers Undo (after Replace All).
+    undoable: bool,
     /// Selection when the bar opened, restored by Escape.
     original: Selection,
     /// Select the nearest match once the running search finishes.
@@ -110,6 +113,7 @@ impl FindBar {
             truncated: false,
             current: None,
             status: None,
+            undoable: false,
             original,
             select_after_search: false,
             search: None,
@@ -175,7 +179,12 @@ impl FindBar {
                 };
                 self.matches = Rc::new(ranges);
                 self.truncated = truncated;
-                self.status = None;
+                // Messages (replaced count, stale notice) stay until the
+                // query itself changes.
+                if self.select_after_search {
+                    self.status = None;
+                    self.undoable = false;
+                }
                 self.corpus = Some(corpus);
             }
             Err(err) => {
@@ -317,6 +326,7 @@ impl FindBar {
                         .update(cx, |e, cx| e.replace_ranges(edits, window, cx));
                 }
                 this.status = Some(t!("find.replaced", count = count).to_string());
+                this.undoable = count > 0;
                 cx.notify();
             })
             .ok();
@@ -371,11 +381,63 @@ fn toggle(id: &'static str, label: &'static str, tip: String, on: bool) -> Butto
         .tooltip(tip)
 }
 
+impl FindBar {
+    fn set_mode(&mut self, replace: bool, cx: &mut Context<'_, Self>) {
+        self.replace_mode = replace;
+        cx.notify();
+    }
+
+    fn undo_replace(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.editor.update(cx, |e, cx| e.undo(window, cx));
+        self.undoable = false;
+        self.status = None;
+        cx.notify();
+    }
+}
+
 impl Render for FindBar {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let find_row = h_flex()
-            .gap_1()
-            .child(div().flex_1().child(Input::new(&self.query).small()))
+        let this = cx.entity().downgrade();
+        let mode_label = if self.replace_mode {
+            t!("cmd.edit.replace").to_string()
+        } else {
+            t!("cmd.edit.find").to_string()
+        };
+        let replace_mode = self.replace_mode;
+        // Mode drop-down (Find / Replace).
+        let mode = Button::new("find-mode")
+            .ghost()
+            .xsmall()
+            .label(mode_label)
+            .dropdown_caret(true)
+            .dropdown_menu(move |menu, _, _| {
+                let (find, replace) = (this.clone(), this.clone());
+                menu.item(
+                    PopupMenuItem::new(t!("cmd.edit.find").to_string())
+                        .checked(!replace_mode)
+                        .on_click(move |_, _, cx| {
+                            find.update(cx, |b, cx| b.set_mode(false, cx)).ok();
+                        }),
+                )
+                .item(
+                    PopupMenuItem::new(t!("cmd.edit.replace").to_string())
+                        .checked(replace_mode)
+                        .on_click(move |_, _, cx| {
+                            replace.update(cx, |b, cx| b.set_mode(true, cx)).ok();
+                        }),
+                )
+            });
+        // Query input with the three embedded toggles.
+        let toggles = h_flex()
+            .gap_0p5()
+            .child(
+                toggle("find-regex", ".*", t!("find.regex").to_string(), self.regex).on_click(
+                    cx.listener(|this, _, _, cx| {
+                        this.regex = !this.regex;
+                        this.schedule_search(Duration::ZERO, cx);
+                    }),
+                ),
+            )
             .child(
                 toggle(
                     "find-case",
@@ -399,21 +461,14 @@ impl Render for FindBar {
                     this.whole_word = !this.whole_word;
                     this.schedule_search(Duration::ZERO, cx);
                 })),
-            )
-            .child(
-                toggle("find-regex", ".*", t!("find.regex").to_string(), self.regex).on_click(
-                    cx.listener(|this, _, _, cx| {
-                        this.regex = !this.regex;
-                        this.schedule_search(Duration::ZERO, cx);
-                    }),
-                ),
-            )
+            );
+        let find_row = h_flex()
+            .gap_1()
+            .child(mode)
             .child(
                 div()
-                    .id("find-count")
-                    .min_w(px(72.))
-                    .text_xs()
-                    .child(self.count_label(cx)),
+                    .flex_1()
+                    .child(Input::new(&self.query).small().suffix(toggles)),
             )
             .child(
                 Button::new("find-prev")
@@ -432,12 +487,11 @@ impl Render for FindBar {
                     .on_click(cx.listener(|this, _, window, cx| this.step(true, window, cx))),
             )
             .child(
-                Button::new("find-close")
-                    .ghost()
-                    .xsmall()
-                    .label("×")
-                    .tooltip(t!("find.close").to_string())
-                    .on_click(cx.listener(|this, _, window, cx| this.close(window, cx))),
+                div()
+                    .id("find-count")
+                    .min_w(px(96.))
+                    .text_xs()
+                    .child(self.count_label(cx)),
             );
         let mut bar = v_flex()
             .id("find-bar")
@@ -446,8 +500,10 @@ impl Render for FindBar {
             .px_2()
             .py_1()
             .gap_1()
+            .bg(cx.theme().background)
             .border_b_1()
             .border_color(cx.theme().border)
+            .shadow_sm()
             .on_action(cx.listener(|this, _: &Escape, window, cx| this.close(window, cx)))
             .child(find_row);
         if self.replace_mode {
@@ -456,31 +512,51 @@ impl Render for FindBar {
                     .gap_1()
                     .child(div().flex_1().child(Input::new(&self.replacement).small()))
                     .child(
-                        Button::new("replace-one")
-                            .xsmall()
-                            .label(t!("find.replace_one").to_string())
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.replace_current(window, cx)),
-                            ),
-                    )
-                    .child(
                         Button::new("replace-all")
                             .xsmall()
                             .label(t!("find.replace_all").to_string())
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.replace_all(window, cx)),
                             ),
+                    )
+                    .child(
+                        Button::new("replace-one")
+                            .xsmall()
+                            .label(t!("find.replace_one").to_string())
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.replace_current(window, cx)),
+                            ),
                     ),
             );
         }
         if let Some(status) = &self.status {
-            bar = bar.child(
-                div()
-                    .id("find-status")
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(status.clone()),
-            );
+            let mut row = h_flex()
+                .id("find-message")
+                .gap_1()
+                .child(
+                    div()
+                        .flex_1()
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(status.clone()),
+                )
+                .child(
+                    Button::new("find-close")
+                        .ghost()
+                        .xsmall()
+                        .label(t!("find.close_bar").to_string())
+                        .on_click(cx.listener(|this, _, window, cx| this.close(window, cx))),
+                );
+            if self.undoable {
+                row = row.child(
+                    Button::new("find-undo")
+                        .ghost()
+                        .xsmall()
+                        .label(t!("cmd.edit.undo").to_string())
+                        .on_click(cx.listener(|this, _, window, cx| this.undo_replace(window, cx))),
+                );
+            }
+            bar = bar.child(row);
         }
         bar
     }
