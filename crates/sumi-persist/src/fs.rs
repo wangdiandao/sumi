@@ -61,6 +61,53 @@ pub trait FileSystem: Send + Sync {
     fn replace(&self, temp: &Path, target: &Path) -> io::Result<()>;
     /// Removes a file.
     fn remove(&self, path: &Path) -> io::Result<()>;
+    /// Creates `path` and any missing parent directories.
+    fn create_dir_all(&self, path: &Path) -> io::Result<()>;
+    /// Creates or truncates the file at `path`, writes `bytes` and flushes it
+    /// to disk (`sync_all`). A failure may leave a partial file behind; the
+    /// caller owns its cleanup.
+    fn write_file(&self, path: &Path, bytes: &[u8]) -> io::Result<()>;
+    /// Removes an empty directory (never recursive).
+    fn remove_dir(&self, path: &Path) -> io::Result<()>;
+}
+
+impl<T: FileSystem + ?Sized> FileSystem for std::sync::Arc<T> {
+    fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
+        (**self).read(path)
+    }
+    fn stat(&self, path: &Path) -> io::Result<FileStat> {
+        (**self).stat(path)
+    }
+    fn canonicalize(&self, path: &Path) -> io::Result<PathBuf> {
+        (**self).canonicalize(path)
+    }
+    fn check_writable(&self, path: &Path) -> io::Result<()> {
+        (**self).check_writable(path)
+    }
+    fn write_temp(
+        &self,
+        dir: &Path,
+        prefix: &str,
+        bytes: &[u8],
+        permissions: Option<&Permissions>,
+    ) -> io::Result<PathBuf> {
+        (**self).write_temp(dir, prefix, bytes, permissions)
+    }
+    fn replace(&self, temp: &Path, target: &Path) -> io::Result<()> {
+        (**self).replace(temp, target)
+    }
+    fn remove(&self, path: &Path) -> io::Result<()> {
+        (**self).remove(path)
+    }
+    fn create_dir_all(&self, path: &Path) -> io::Result<()> {
+        (**self).create_dir_all(path)
+    }
+    fn write_file(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        (**self).write_file(path, bytes)
+    }
+    fn remove_dir(&self, path: &Path) -> io::Result<()> {
+        (**self).remove_dir(path)
+    }
 }
 
 /// The real file system.
@@ -133,6 +180,20 @@ impl FileSystem for StdFs {
 
     fn remove(&self, path: &Path) -> io::Result<()> {
         fs::remove_file(path)
+    }
+
+    fn create_dir_all(&self, path: &Path) -> io::Result<()> {
+        fs::create_dir_all(path)
+    }
+
+    fn write_file(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        let mut file = fs::File::create(path)?;
+        file.write_all(bytes)?;
+        file.sync_all()
+    }
+
+    fn remove_dir(&self, path: &Path) -> io::Result<()> {
+        fs::remove_dir(path)
     }
 }
 

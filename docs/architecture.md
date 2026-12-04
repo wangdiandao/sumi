@@ -67,7 +67,7 @@ Explicitly not adopted: `gpui-shell` (JavaScript extension runtime; a plugin mar
 | MathML | `pulldown-latex` | `0.8` | TeX → MathML conversion for "Copy as MathML" ([A17](#a17)) |
 | macOS platform bridge | `objc2` / `objc2-foundation` | `0.6` / `0.3` | macOS capabilities GPUI does not provide, such as system file versions (NSFileVersion) ([A18](#a18)) |
 | Hashing and atomic writes | `sha2` / `tempfile` / `directories` | `0.11` / `3` / `6` | Disk-baseline hashes, installer verification, same-directory temporary file + atomic replace, user data directory |
-| Internationalization | `rust-i18n` | `4.2` | Localized resources for UI strings |
+| Internationalization | `rust-i18n`, `sys-locale` | `4.2`, `0.3` | Localized resources for UI strings; system UI language detection for the default "follow system" language |
 | Observability | `tracing` + `tracing-subscriber` + `tracing-appender` | `0.1` / `0.3` / `0.2` | Local logs (never record body text, credentials, or the clipboard, [Network and privacy](design/quality.md#network-privacy)) |
 | External converter | Pandoc (not bundled, requires ≥ 2.0) | — | Import and Pandoc-format export, invoked with arguments |
 
@@ -285,6 +285,7 @@ A few mechanisms in the product specification assume browser / Electron technolo
 | <a id="a18"></a>A18 | macOS document versions provided by Electron (Browse All Versions / Revert To) | The `sumi-host` macOS platform layer connects to NSFileVersion through `objc2-foundation` | None |
 | <a id="a19"></a>A19 | Chromium Developer Tools, "Inspect Element" | Opens the GPUI interface inspector (`gpui-kit` `inspector` feature) when debugging is enabled; otherwise the menu items are disabled | Release builds do not provide the inspector by default |
 | <a id="a20"></a>A20 | Web icon font | An SVG icon set distributed with the application (`gpui-component` `Icon` + GPUI Kit assets, plus Sumi's own icons) | Size and color rules are unchanged |
+| <a id="a21"></a>A21 | Electron main process and cross-process IPC for host capabilities (open, save, backup, watch, export) | An in-process host layer: the [Logical host capabilities](design/workspace.md#logical-host-capabilities) are a typed Rust API (`sumi-host` contract, file access through the `sumi-persist` / `sumi-workspace` file-system boundaries) instead of IPC messages | None: request identity, validation and the error contract are unchanged |
 
 <a id="ecosystem-reuse"></a>
 

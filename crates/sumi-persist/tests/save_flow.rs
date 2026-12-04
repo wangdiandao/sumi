@@ -218,6 +218,15 @@ impl FileSystem for FailingReplace {
     fn remove(&self, path: &Path) -> io::Result<()> {
         StdFs.remove(path)
     }
+    fn create_dir_all(&self, path: &Path) -> io::Result<()> {
+        StdFs.create_dir_all(path)
+    }
+    fn write_file(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        StdFs.write_file(path, bytes)
+    }
+    fn remove_dir(&self, path: &Path) -> io::Result<()> {
+        StdFs.remove_dir(path)
+    }
 }
 
 #[test]
