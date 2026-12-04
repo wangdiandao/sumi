@@ -349,6 +349,13 @@ impl Document {
         self.format = format;
     }
 
+    /// Starts a new session epoch after the document was reloaded wholesale
+    /// (`docs/design/document.md#core-records`): derived work of the
+    /// old epoch becomes stale. Undo history stays usable.
+    pub fn advance_epoch(&mut self) {
+        self.epoch += 1;
+    }
+
     /// Switches the line-ending style of the whole document.
     pub fn set_line_ending(&mut self, ending: LineEnding) {
         self.format.line_endings.set_uniform(ending);

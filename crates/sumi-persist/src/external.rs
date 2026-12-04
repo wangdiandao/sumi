@@ -163,6 +163,7 @@ impl Session {
             Err(e) => return Err(e.into()),
         };
         self.document.set_format(info.format);
+        self.document.advance_epoch();
         self.document.mark_clean();
         self.baseline = Some(baseline);
         self.read_only_on_disk = info.read_only;

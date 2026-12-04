@@ -323,12 +323,15 @@ fn f09_clean_document_reloads_silently_and_undoably() {
         panic!("expected a modification");
     };
     assert_eq!(reload.policy, ReloadPolicy::Silent);
+    let epoch = s.document().epoch();
     let ReloadResult::Reloaded(Some(event)) = s.apply_reload(*reload, false, 10).unwrap() else {
         panic!("expected a reload");
     };
     assert_eq!(event.origin, Origin::DiskReload);
     assert_eq!(s.document().text(), "zero\none\ntwo\n");
     assert!(!s.document().is_dirty());
+    // A reload starts a new epoch (docs/design/document.md#core-records).
+    assert_eq!(s.document().epoch(), epoch + 1);
     // Nearest mappable selection: still inside "two".
     assert_eq!(s.document().selection(), Selection::caret(11));
     assert_eq!(p.check_external(&s, &opts()).unwrap_kind(), "unchanged");

@@ -249,7 +249,7 @@ Draft backup is always on and has no switch. After each content change a backup 
 
 The backup hands the document path (or untitled identifier), encoding, whether there is unsaved content, scroll position, line-ending style, final-newline attribute, and the complete content to the host layer, which writes it into the drafts/backup area of the application user-data directory. While composition input is not yet committed, only the last committed text is protected.
 
-> **Stack adaptation ([A12](../architecture.md#a12)):** The "main process" of the original design becomes an in-process host layer: backup requests are submitted across the logical host-capability boundary of [Logical host capabilities](#logical-host-capabilities), with the same validation and error contract.
+> **Stack adaptation ([A21](../architecture.md#a21)):** The "main process" of the original design becomes an in-process host layer: backup requests are submitted across the logical host-capability boundary of [Logical host capabilities](#logical-host-capabilities), with the same validation and error contract.
 
 <a id="draft-recovery"></a>
 

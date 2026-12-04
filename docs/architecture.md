@@ -285,6 +285,7 @@ A few mechanisms in the product specification assume browser / Electron technolo
 | <a id="a18"></a>A18 | macOS document versions provided by Electron (Browse All Versions / Revert To) | The `sumi-host` macOS platform layer connects to NSFileVersion through `objc2-foundation` | None |
 | <a id="a19"></a>A19 | Chromium Developer Tools, "Inspect Element" | Opens the GPUI interface inspector (`gpui-kit` `inspector` feature) when debugging is enabled; otherwise the menu items are disabled | Release builds do not provide the inspector by default |
 | <a id="a20"></a>A20 | Web icon font | An SVG icon set distributed with the application (`gpui-component` `Icon` + GPUI Kit assets, plus Sumi's own icons) | Size and color rules are unchanged |
+| <a id="a21"></a>A21 | Electron main process and cross-process IPC for host capabilities (open, save, backup, watch, export) | An in-process host layer: the [Logical host capabilities](design/workspace.md#logical-host-capabilities) are a typed Rust API (`sumi-host` contract, file access through the `sumi-persist` / `sumi-workspace` file-system boundaries) instead of IPC messages | None: request identity, validation and the error contract are unchanged |
 
 <a id="ecosystem-reuse"></a>
 
