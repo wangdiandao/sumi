@@ -318,5 +318,6 @@ A few mechanisms in the product specification assume browser / Electron technolo
 | 2026-12-04 | Built-in PDF / printing / image export use Sumi's own `parley` + `krilla` layout ([A7](#a7)) | Searchable, bookmarked PDFs without bundling a browser |
 | 2026-12-04 | Spell checking uses `spellbook` ([A8](#a8)) | Consistent cross-platform behavior, Hunspell dictionary compatibility, and on-demand downloads |
 | 2026-12-04 | The project license is Apache-2.0 | A permissive license consistent with GPUI Kit |
+| 2026-12-04 | Mermaid flowcharts use merman's ELK layout (`merman-elk-layered`, EPL-2.0) as an unmodified dependency ([A4](#a4)) | The diagram spec requires `elk` layout; binary releases ship its EPL-2.0 notice and source link with the third-party notices |
 | 2026-12-04 | Remove commercial-software design such as trial, license activation, official / domestic servers, and anonymous usage information; updates check the project's GitHub Releases instead | An open-source project has no licensing gate and sends no data to project servers |
 | 2026-12-04 | Split the specification by topic into documents under `docs/design/`, each using local numbering and semantic anchors | Easier independent maintenance and referencing, without depending on the original single-file chapter numbers |
