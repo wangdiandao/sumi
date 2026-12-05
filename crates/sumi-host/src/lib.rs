@@ -18,6 +18,9 @@
 //!   logical host capabilities
 //!   (`docs/design/workspace.md#logical-host-capabilities`,
 //!   `docs/design/workspace.md#errors-subscriptions`).
+//! - [`process`]: running external processes (Pandoc with arguments, shell
+//!   command lines with a UTF-8 code page on Windows) with timeout and
+//!   cancellation (`docs/design/quality.md#external-processes`).
 //!
 //! Platform specifics live under `src/platform/{windows,macos,linux}/`.
 //!
@@ -46,6 +49,7 @@
 pub mod contract;
 pub mod launch;
 mod platform;
+pub mod process;
 pub mod single_instance;
 mod wire;
 
