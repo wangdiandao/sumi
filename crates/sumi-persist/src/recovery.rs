@@ -58,6 +58,7 @@ impl Session {
             document,
             baseline: None,
             read_only_on_disk: false,
+            container: None,
         })
     }
 }

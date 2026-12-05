@@ -10,6 +10,7 @@ publish.workspace = true
 
 [dependencies]
 sumi-text.workspace = true
+sumi-syntax.workspace = true
 sumi-document.workspace = true
 sumi-config.workspace = true
 serde.workspace = true
@@ -20,6 +21,8 @@ thiserror.workspace = true
 
 [dev-dependencies]
 pretty_assertions.workspace = true
+sumi-workspace.workspace = true
+zip.workspace = true
 
 [lints]
 workspace = true

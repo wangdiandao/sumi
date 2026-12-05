@@ -224,6 +224,7 @@ Constraints:
 - The save barrier only requires editing-surface text to be committed and the model to agree with the text; the export barrier additionally waits for visual resources ([Content-ready barriers](design/document.md#content-ready-barriers)).
 - Draft backup is always on and stored in the user data directory; cleanup only touches files that are recorded in a manifest, live in an application-managed directory, and are not referenced by a current task ([Cancellation and cleanup](design/rendering.md#cancellation-cleanup)).
 - File watching is based on `notify` with event sequence numbers; `.textpack` does not participate in external-modification detection ([Directory and archive containers](design/document.md#directory-archive-containers)).
+- Containers: `sumi-workspace` owns the `.textbundle` / `.textpack` formats; `sumi-persist` owns the session and save flow and reaches the formats through its `ContainerIo` trait, which `sumi-app` implements on top of `sumi-workspace` (the DAG has no `sumi-persist` → `sumi-workspace` edge). A container session's document path is the container; the body member is read and written atomically; `.textpack` is extracted into a `TempRegistry` job under the application temporary directory and repacked over the archive with an atomic replace. The disk baseline is the body member's for `.textbundle` (external-modification checks compare the body) and the archive's for `.textpack` (recorded only; never reported as modified).
 
 <a id="multi-window-sync"></a>
 
