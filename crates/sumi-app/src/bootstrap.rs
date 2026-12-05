@@ -75,6 +75,12 @@ pub fn run() -> ExitCode {
 
     gpui_kit::application().run(move |cx| {
         gpui_kit::init(cx);
+        // The fonts bundled with the themes (OFL, `sumi-theme/fonts`).
+        let fonts = sumi_theme::BUNDLED_FONTS
+            .iter()
+            .map(|f| std::borrow::Cow::Borrowed(f.data))
+            .collect();
+        let _ = cx.text_system().add_fonts(fonts);
         let state = AppState::new(prefs, dirs, themes, recent, keymap, drafts);
         crate::theme::apply_ui(&state.theme, None, cx);
         cx.bind_keys(sumi_editor::bindings());
