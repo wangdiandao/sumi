@@ -4,6 +4,7 @@
 //! the application commands of that window.
 
 use crate::commands::{OpenRecent, Run, SetTheme};
+use crate::features::display::DisplayModes;
 use crate::features::find_bar::{FindBar, FindBarEvent};
 use crate::features::quick_open::{QuickOpen, QuickOpenEvent};
 use crate::features::safety::{DocSafety, SafetyEvent};
@@ -41,6 +42,8 @@ pub struct SumiWindow {
     reveal_after_switch: Option<(PathBuf, std::ops::Range<usize>)>,
     find_bar: Option<(Entity<FindBar>, Subscription)>,
     show_status_bar: bool,
+    /// Read-Only / Focus / Typewriter Mode and the zoom indicator.
+    display: Entity<DisplayModes>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -48,7 +51,7 @@ impl SumiWindow {
     /// Creates the view for a document session.
     pub fn new(session: Session, window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
         let width = f32::from(window.viewport_size().width);
-        let style = crate::theme::editor_style(&AppState::get(cx).theme, width, cx);
+        let style = crate::theme::window_style(width, cx);
         let render = crate::settings::render_settings(&AppState::get(cx).prefs);
         let editor = cx.new(|cx| {
             let mut e = Editor::new(DocSession(session), style, cx);
@@ -60,6 +63,7 @@ impl SumiWindow {
         let safety = Self::new_safety(&editor, window, cx);
         let workspace = cx.new(|_| Workspace::new());
         let sidebar = cx.new(|cx| Sidebar::new(editor.clone(), workspace.clone(), window, cx));
+        let display = cx.new(|_| DisplayModes::new(editor.clone()));
         let sidebar_width = if width <= 1000. {
             NARROW_WIDTH
         } else {
@@ -70,6 +74,12 @@ impl SumiWindow {
                 this.on_editor_event(ev, window, cx);
             }),
             cx.observe_window_bounds(window, |this, window, cx| this.refresh_style(window, cx)),
+            // View menu check marks follow the active window.
+            cx.observe_window_activation(window, |_, window, cx| {
+                if window.is_window_active() {
+                    cx.defer(crate::bootstrap::refresh_menus);
+                }
+            }),
             cx.subscribe_in(
                 &sidebar,
                 window,
@@ -126,6 +136,7 @@ impl SumiWindow {
             full_sync: None,
             find_bar: None,
             show_status_bar: true,
+            display,
             _subscriptions: subs,
         };
         this.update_title(window, cx);
@@ -170,6 +181,21 @@ impl SumiWindow {
         self.write(None, window, cx)
     }
 
+    /// Read-Only / Focus / Typewriter / Source Code Mode of this window.
+    pub fn session_state(&self, cx: &App) -> sumi_config::SessionState {
+        self.display.read(cx).session(cx)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn display_for_test(&self) -> Entity<DisplayModes> {
+        self.display.clone()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn editor_for_test(&self) -> Entity<Editor> {
+        self.editor.clone()
+    }
+
     /// Focuses the editor.
     pub fn focus_editor(&self, window: &mut Window, cx: &mut App) {
         let handle = self.editor.read(cx).focus_handle(cx);
@@ -195,7 +221,7 @@ impl SumiWindow {
         cx: &mut Context<'_, Self>,
     ) {
         let width = f32::from(window.viewport_size().width);
-        let style = crate::theme::editor_style(&AppState::get(cx).theme, width, cx);
+        let style = crate::theme::window_style(width, cx);
         let render = crate::settings::render_settings(&AppState::get(cx).prefs);
         let editor = cx.new(|cx| {
             let mut e = Editor::new(DocSession(session), style, cx);
@@ -211,6 +237,8 @@ impl SumiWindow {
         self.safety = Self::new_safety(&editor, window, cx);
         self.sidebar
             .update(cx, |s, cx| s.set_editor(editor.clone(), cx));
+        self.display
+            .update(cx, |d, cx| d.set_editor(editor.clone(), cx));
         self.find_bar = None;
         self.editor = editor;
         self.update_title(window, cx);
@@ -277,7 +305,7 @@ impl SumiWindow {
     /// Re-applies the theme snapshot (theme switch, window resize).
     pub fn refresh_style(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         let width = f32::from(window.viewport_size().width);
-        let style = crate::theme::editor_style(&AppState::get(cx).theme, width, cx);
+        let style = crate::theme::window_style(width, cx);
         self.editor.update(cx, |e, cx| e.set_style(style, cx));
     }
 
@@ -431,6 +459,9 @@ impl SumiWindow {
 
     fn on_run(&mut self, Run(id): &Run, window: &mut Window, cx: &mut Context<'_, Self>) {
         let id: &'static str = id;
+        if self.display.update(cx, |d, cx| d.run(id, cx)) {
+            return;
+        }
         if let Some(cmd) = document_command(id) {
             self.editor.update(cx, |e, cx| {
                 e.run(&cmd, cx);
@@ -835,6 +866,28 @@ impl SumiWindow {
                 cx.notify();
                 true
             }
+            Err(PersistError::ReadOnly { .. }) => {
+                // File-system permission: suggest Save As
+                // (`docs/design/interface.md#read-only-mode`).
+                let msg = t!("error.save_read_only", name = self.display_name(cx)).to_string();
+                let save_as = t!("dialog.save_as").to_string();
+                let cancel = t!("dialog.cancel").to_string();
+                let answer = window.prompt(
+                    PromptLevel::Warning,
+                    &msg,
+                    None,
+                    &[save_as.as_str(), cancel.as_str()],
+                    cx,
+                );
+                cx.spawn_in(window, async move |this, cx| {
+                    if matches!(answer.await, Ok(0)) {
+                        this.update_in(cx, |this, window, cx| this.save(true, window, cx))
+                            .ok();
+                    }
+                })
+                .detach();
+                false
+            }
             Err(err) => {
                 let name = self.display_name(cx);
                 let msg = t!("error.save_failed", name = name).to_string();
@@ -985,10 +1038,19 @@ impl Render for SumiWindow {
             .text_color(fg)
             .on_action(cx.listener(Self::on_run))
             .on_action(cx.listener(Self::on_open_recent))
-            .on_action(cx.listener(Self::on_set_theme));
+            .on_action(cx.listener(Self::on_set_theme))
+            .on_scroll(cx.listener(|this, ev: &ScrollEvent, _, cx| {
+                this.display.update(cx, |d, cx| d.on_wheel(ev, cx));
+            }));
         if let Some(bar) = &self.menu_bar {
             // The drawn menu bar (A9) fills its parent, so it gets a fixed row.
-            root = root.child(div().flex_none().w_full().h(px(30.)).child(bar.clone()));
+            root = root.child(
+                div()
+                    .flex_none()
+                    .w_full()
+                    .h(crate::theme::ui_px(30.))
+                    .child(bar.clone()),
+            );
         }
         // Sidebar on the left; content viewport and status bar on the right
         // (`docs/design/interface.md#region-composition`). The sidebar never
@@ -1002,7 +1064,7 @@ impl Render for SumiWindow {
                 div()
                     .flex_none()
                     .h_full()
-                    .w(px(self.sidebar_width))
+                    .w(crate::theme::ui_px(self.sidebar_width))
                     .border_r_1()
                     .border_color(crate::theme::hsla(theme.colors.border))
                     .child(self.sidebar.clone()),
@@ -1014,7 +1076,8 @@ impl Render for SumiWindow {
             .flex_1()
             .min_h_0()
             .relative()
-            .child(self.editor.clone());
+            .child(self.editor.clone())
+            .child(self.display.clone());
         if let Some((bar, _)) = &self.find_bar {
             content = content.child(
                 div()
@@ -1037,7 +1100,7 @@ impl Render for SumiWindow {
             root = root.child(
                 div()
                     .absolute()
-                    .top(px(top + 8.))
+                    .top(crate::theme::ui_px(top + 8.))
                     .left_0()
                     .right_0()
                     .flex()

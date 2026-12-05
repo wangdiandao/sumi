@@ -310,6 +310,8 @@ In the Unibody style, clicking the menu button in the title area opens the File 
 The block that currently has focus keeps its normal color; the rest of the body is dimmed with the theme token `focus.blurText` (light gray when the theme does not define it), and images and SVG become semi-transparent. In code blocks and Source Code Mode only the current line keeps its normal color.
 
 > **Stack adaptation (A1):** The original theme variable `--blur-text-color` becomes the theme JSON token `focus.blurText`; see [system architecture · A1](../architecture.md#a1).
+>
+> **Stack adaptation (A24):** Source Code Mode shows no Focus Mode dimming; code blocks in Live Preview keep only the current line's color; see [system architecture · A24](../architecture.md#a24).
 
 Focus Mode does not change document content, the number of search results, export styles, or print results.
 
@@ -326,6 +328,8 @@ After the user actively scrolls, automatic centering pauses until the next conte
 ### 4.3 Zoom
 
 Zoom applies to the entire window interface (including the sidebar and status bar), not only the body. "View → Zoom In / Zoom Out" (Primary+Shift+= / Primary+Shift+−) changes one zoom step at a time (about ×1.2), and "Actual Size" (Primary+Shift+0) restores 100%. Preferences "Appearance → Zoom" offers fixed levels: 57%, 69%, 83%, 100% (default), 120%, 144%, 172%, 207%, 248%, 298%. "Zoom with Ctrl+mouse wheel" is off by default; when on, wheel zoom uses a 500 ms leading-only throttle: within the window only the first action runs, and no trailing action is added. The zoom level is persisted.
+
+> **Stack adaptation (A23):** Zoom scales the window rem size and Sumi's rem-based interface metrics, and the editor body scales its font size, width and padding; hairline borders and scrollbars keep their size; see [system architecture · A23](../architecture.md#a23).
 
 Body font size is independent of zoom: Preferences "Appearance → Font Size" can be Auto (recommended, decided by the theme) or custom 9–24 px.
 

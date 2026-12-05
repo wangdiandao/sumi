@@ -273,6 +273,8 @@ The current surface MUST be committed before switching, and is hidden only after
 
 The mode toggle shortcut is Primary+/ (View → Source Code Mode). On entry, the current normalized text is read, the selection and scroll are mapped, the Live Preview history merge group is ended, and this session's text history is created per [Markup-text mode history](#markup-text-mode-history). It shows Markdown syntax highlighting, line numbers, current-line highlight, bracket auto-closing, and search; Enter/Tab/Shift+Tab on list lines continue or indent the list. Soft wrap follows the "Auto wrap" setting (on by default), and line numbers are on. Focus mode in Source Code Mode dims text other than the current line.
 
+> **Stack adaptation (A24):** Source Code Mode shows no Focus Mode dimming; see [system architecture · A24](../architecture.md#a24).
+
 > **Stack adaptation (A5):** The Source Code Mode surface uses gpui-component `Input` in code-editor mode, with Markdown highlighting and structure from the tree-sitter Markdown grammar. See [System architecture](../architecture.md#a5).
 
 Program loading and window sync generate no new user edit events. User typing goes into the current text surface history and advances the document revision; on exit, the changes are registered per [Markup-text mode history](#markup-text-mode-history) as a full-text modification transaction in Live Preview, reparsed, and the selection is mapped.

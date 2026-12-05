@@ -3,8 +3,8 @@
 
 use gpui_kit::component::theme::{Theme as UiTheme, ThemeConfig, ThemeMode};
 use gpui_kit::{
-    App, FontStyle, FontWeight, HighlightStyle, Hsla, SharedString, StyleRefinement, TextAlign,
-    Window, px, rems, rgba,
+    App, FontStyle, FontWeight, HighlightStyle, Hsla, Rems, SharedString, StyleRefinement,
+    TextAlign, Window, px, rems, rgba,
 };
 use rust_i18n::t;
 use std::rc::Rc;
@@ -25,8 +25,22 @@ const SUMI_ONLY: &[&str] = &[
     "link",
 ];
 
+/// UI font size at 100 % zoom; one rem.
+const UI_FONT_SIZE: f32 = 16.;
+/// Monospace UI font size at 100 % zoom.
+const UI_MONO_FONT_SIZE: f32 = 13.;
+
+/// A fixed interface metric given in pixels at 100 % zoom, in rems so that
+/// it follows the interface zoom (A23).
+pub fn ui_px(pixels: f32) -> Rems {
+    rems(pixels / UI_FONT_SIZE)
+}
+
 /// Applies a theme to the UI controls (gpui-component) of all windows.
-pub fn apply_ui(theme: &Theme, window: Option<&mut Window>, cx: &mut App) {
+/// `zoom` scales the UI font size, which is the window rem size, so every
+/// rem-based metric follows the interface zoom
+/// (`docs/design/interface.md#zoom`, A23).
+pub fn apply_ui(theme: &Theme, zoom: f32, window: Option<&mut Window>, cx: &mut App) {
     let mut colors = serde_json::to_value(&theme.colors).unwrap_or_default();
     if let Some(map) = colors.as_object_mut() {
         map.retain(|k, _| !SUMI_ONLY.contains(&k.as_str()));
@@ -44,6 +58,10 @@ pub fn apply_ui(theme: &Theme, window: Option<&mut Window>, cx: &mut App) {
     if let Ok(config) = serde_json::from_value::<ThemeConfig>(config) {
         UiTheme::global_mut(cx).apply_config(&Rc::new(config));
     }
+    let ui = UiTheme::global_mut(cx);
+    ui.font_size = px(UI_FONT_SIZE * zoom);
+    ui.mono_font_size = px(UI_MONO_FONT_SIZE * zoom);
+    // `change` pushes the theme down to the Base layer and refreshes windows.
     UiTheme::change(mode, window, cx);
 }
 
@@ -54,8 +72,18 @@ fn fill(color: Hsla) -> StyleRefinement {
     }
 }
 
-/// The editor style snapshot for a theme at a given window width.
-pub fn editor_style(theme: &Theme, window_width: f32, cx: &App) -> EditorStyle {
+/// The editor style snapshot for the current theme and zoom at a given
+/// window width.
+pub fn window_style(window_width: f32, cx: &App) -> EditorStyle {
+    let state = crate::shell::state::AppState::get(cx);
+    editor_style(&state.theme, state.prefs.appearance.zoom, window_width, cx)
+}
+
+/// The editor style snapshot for a theme at a given window width and
+/// interface zoom: the body lays out as if the window were `1 / zoom` as
+/// wide, then every body metric is scaled by `zoom` (A23).
+pub fn editor_style(theme: &Theme, zoom: f32, window_width: f32, cx: &App) -> EditorStyle {
+    let window_width = window_width / zoom;
     let mut style = EditorStyle::from_app(cx);
     let c = &theme.colors;
     // Heading size, weight, alignment and italics per level; the heading
@@ -131,7 +159,10 @@ pub fn editor_style(theme: &Theme, window_width: f32, cx: &App) -> EditorStyle {
     style.caret = hsla(c.foreground);
     style.selection = hsla(c.selection_background);
     style.muted = hsla(c.markup_foreground);
-    style.font_size = px(theme.body_font_size(None, window_width));
+    style.blur_text = hsla(theme.blur_text());
+    style.font_size = px(theme.body_font_size(None, window_width) * zoom);
+    style.padding_x *= zoom;
+    style.padding_y *= zoom;
     style.font_family = body_family;
     for (ix, rule) in style.short_rules.iter_mut().enumerate() {
         *rule = u8::try_from(ix + 1)
@@ -140,7 +171,7 @@ pub fn editor_style(theme: &Theme, window_width: f32, cx: &App) -> EditorStyle {
             .is_some_and(|h| h.divider == sumi_theme::HeadingDivider::Short);
     }
     style.rule = hsla(c.border);
-    style.max_width = Some(px(theme.body_max_width(window_width)));
+    style.max_width = Some(px(theme.body_max_width(window_width) * zoom));
     style.diagram = DiagramOptions::from_theme(theme);
     style.labels = EditorLabels {
         not_updated: t!("preview.not_updated").to_string().into(),

@@ -290,6 +290,8 @@ crates/sumi-app/src/
 | <a id="a20"></a>A20 | 网页图标字体 | 随应用分发的 SVG 图标集（`gpui-component` `Icon` + GPUI Kit 资源，另加 Sumi 自有图标） | 尺寸与颜色规则不变 |
 | <a id="a21"></a>A21 | Electron 主进程与宿主能力（打开、保存、备份、监视、导出）的跨进程 IPC | 同进程宿主层：[逻辑宿主能力](design/workspace.zh.md#logical-host-capabilities) 以类型化 Rust API 提供（`sumi-host` 合同，文件访问经 `sumi-persist` / `sumi-workspace` 的文件系统边界），不走 IPC 消息 | 无：请求身份、校验与错误合同不变 |
 | <a id="a22"></a>A22 | 主题正文的 CSS `text-align: justify`（书卷） | GPUI 文本排版只支持左、居中、右对齐；编辑器中两端对齐的正文按左对齐排版，导出的 HTML 保留主题 CSS 中的 `text-align: justify` | **偏差**：实时预览与源代码模式中书卷正文不做两端对齐 |
+| <a id="a23"></a>A23 | 由浏览器页面缩放实现的整窗缩放（Electron `webContents` 缩放系数） | GPUI 不能在运行时覆盖设备缩放系数。缩放改变窗口 rem 尺寸（即 `gpui-component` 界面字号，所有以 rem 计的控件尺寸随之变化）；Sumi 自己的界面尺寸以 rem 给出（菜单栏、侧边栏、状态栏、查找栏、快速打开），编辑器正文按窗口宽度为 `1 / 缩放` 时排版，并按缩放比例放大字号、宽度与内边距 | 细线边框、滚动条与少数固定像素的 `gpui-component` 细节保持原尺寸；其余部分按固定缩放档位缩放 |
+| <a id="a24"></a>A24 | 源代码模式下的专注模式弱化当前行以外的全部文字（经 CodeMirror 应用 `--blur-text-color`） | 源代码模式编辑器（`gpui-component` 代码编辑器，[A5](#a5)）没有不在每次插入点移动时重新解析全文的逐行前景色接口；专注模式在其中不弱化文字。实时预览中的代码块按规格只保留当前行颜色 | **偏差**：源代码模式不显示专注模式的弱化效果 |
 
 <a id="ecosystem-reuse"></a>
 

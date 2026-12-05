@@ -114,6 +114,17 @@ impl AppState {
         }
     }
 
+    /// Persists the Preferences (`preferences.json`).
+    pub fn save_preferences(&self) {
+        if let Some(dirs) = &self.dirs {
+            let _ = std::fs::create_dir_all(dirs.root());
+            let _ = std::fs::write(
+                dirs.preferences(),
+                sumi_config::save_preferences(&self.prefs),
+            );
+        }
+    }
+
     /// Persists the recent list.
     pub fn save_recent(&self) {
         if let Some(dirs) = &self.dirs {
