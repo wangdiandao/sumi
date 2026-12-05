@@ -290,6 +290,7 @@ crates/sumi-app/src/
 | <a id="a20"></a>A20 | 网页图标字体 | 随应用分发的 SVG 图标集（`gpui-component` `Icon` + GPUI Kit 资源，另加 Sumi 自有图标） | 尺寸与颜色规则不变 |
 | <a id="a21"></a>A21 | Electron 主进程与宿主能力（打开、保存、备份、监视、导出）的跨进程 IPC | 同进程宿主层：[逻辑宿主能力](design/workspace.zh.md#logical-host-capabilities) 以类型化 Rust API 提供（`sumi-host` 合同，文件访问经 `sumi-persist` / `sumi-workspace` 的文件系统边界），不走 IPC 消息 | 无：请求身份、校验与错误合同不变 |
 | <a id="a22"></a>A22 | 主题正文的 CSS `text-align: justify`（书卷） | GPUI 文本排版只支持左、居中、右对齐；编辑器中两端对齐的正文按左对齐排版，导出的 HTML 保留主题 CSS 中的 `text-align: justify` | **偏差**：实时预览与源代码模式中书卷正文不做两端对齐 |
+| <a id="a23"></a>A23 | 将打印 PDF 提交到平台打印服务/系统打印对话框 | 工作区禁止 `unsafe` 代码，Sumi 不直接调用平台打印 API；分页打印 PDF 写入临时目录后用系统默认 PDF 查看器打开，由其打印对话框决定打印机、纸张、范围与份数。状态横幅只说明已交给查看器，不声称已打印 | **偏差**：打印多一步（在查看器中选择打印） |
 
 <a id="ecosystem-reuse"></a>
 
