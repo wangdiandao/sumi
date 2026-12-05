@@ -18,6 +18,11 @@ pub struct Run(pub &'static str);
 #[action(namespace = sumi, no_json)]
 pub struct OpenRecent(pub PathBuf);
 
+/// Exports with the export profile of this ID (File → Export).
+#[derive(Clone, PartialEq, Eq, Debug, Action)]
+#[action(namespace = sumi, no_json)]
+pub struct ExportWith(pub SharedString);
+
 /// Switches the theme.
 #[derive(Clone, PartialEq, Eq, Debug, Action)]
 #[action(namespace = sumi, no_json)]
@@ -37,8 +42,15 @@ const FILE: &[&str] = &[
     "file.save_as",
     "file.reload",
     "-",
+    "file.import",
+    "|export",
+    "file.print",
+    "-",
     "file.close",
 ];
+
+/// Fixed entries at the bottom of File → Export, after the profiles.
+const EXPORT_TAIL: &[&str] = &["file.export_last", "file.export_last_overwrite"];
 const EDIT: &[&str] = &[
     "edit.undo",
     "edit.redo",
@@ -154,6 +166,7 @@ fn implemented() -> impl Iterator<Item = &'static str> {
             list
         })
         .filter(|e| !e.starts_with('-') && !e.starts_with('|'))
+        .chain(EXPORT_TAIL.iter().copied())
         .chain(["edit.redo_alt"])
 }
 
@@ -224,11 +237,39 @@ fn plain(label: &str) -> String {
     label.replace('&', "")
 }
 
-fn items(spec: &[&str], recent: &[PathBuf]) -> Vec<MenuItem> {
+fn command_item(id: &str) -> Option<MenuItem> {
+    action_for(id).map(|a| MenuItem::Action {
+        name: label(id).into(),
+        action: a,
+        os_action: None,
+        checked: false,
+        disabled: false,
+    })
+}
+
+/// File → Export: one entry per export profile, then the fixed entries
+/// (`docs/design/settings.md#menu-structure`).
+fn export_menu(profiles: &[(String, String)]) -> MenuItem {
+    let mut sub: Vec<MenuItem> = profiles
+        .iter()
+        .map(|(id, name)| MenuItem::action(name.clone(), ExportWith(id.clone().into())))
+        .collect();
+    sub.push(MenuItem::separator());
+    sub.extend(EXPORT_TAIL.iter().filter_map(|id| command_item(id)));
+    MenuItem::submenu(Menu {
+        name: plain(&t!("menu.export")).into(),
+        items: sub,
+        disabled: false,
+    })
+}
+
+fn items(spec: &[&str], recent: &[PathBuf], export: &[(String, String)]) -> Vec<MenuItem> {
     let mut out = Vec::new();
     for e in spec {
         if *e == "-" {
             out.push(MenuItem::separator());
+        } else if *e == "|export" {
+            out.push(export_menu(export));
         } else if *e == "|recent" {
             let mut sub: Vec<MenuItem> = recent
                 .iter()
@@ -280,11 +321,17 @@ fn items(spec: &[&str], recent: &[PathBuf]) -> Vec<MenuItem> {
     out
 }
 
-/// The application menu tree.
-pub fn menus(recent: &[PathBuf], themes: &[(String, String)], current_theme: &str) -> Vec<Menu> {
+/// The application menu tree; `export` lists the export profiles as
+/// `(id, display name)`.
+pub fn menus(
+    recent: &[PathBuf],
+    themes: &[(String, String)],
+    current_theme: &str,
+    export: &[(String, String)],
+) -> Vec<Menu> {
     let menu = |key: &str, spec: &[&str]| Menu {
         name: plain(&t!(key)).into(),
-        items: items(spec, recent),
+        items: items(spec, recent, export),
         disabled: false,
     };
     let theme_items = themes

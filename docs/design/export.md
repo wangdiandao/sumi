@@ -108,6 +108,8 @@ Pandoc formats keep heading levels, lists, tables, links, footnotes, and images;
 
 > **Stack adaptation ([A7](../architecture.md#a7)):** Printing first generates the same paged PDF as PDF export (using the current theme's print tokens), then submits it through the platform print service / system print dialog; paper, range, and copies are still decided by the system print dialog.
 
+> **Stack adaptation ([A23](../architecture.md#a23)):** Sumi hands the print PDF to the system default PDF viewer, and the viewer's print dialog decides printer, paper, range, and copies.
+
 <a id="export-write-safety"></a>
 
 ### 1.11 Export write safety

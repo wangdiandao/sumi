@@ -3,7 +3,8 @@
 //! document session (`docs/design/workspace.md#window-model`) and handles
 //! the application commands of that window.
 
-use crate::commands::{OpenRecent, Run, SetTheme};
+use crate::commands::{ExportWith, OpenRecent, Run, SetTheme};
+use crate::features::export::{ExportPanel, ExportRequest};
 use crate::features::find_bar::{FindBar, FindBarEvent};
 use crate::features::quick_open::{QuickOpen, QuickOpenEvent};
 use crate::features::safety::{DocSafety, SafetyEvent};
@@ -42,6 +43,7 @@ pub struct SumiWindow {
     /// Range to select once the window shows this file (search result).
     reveal_after_switch: Option<(PathBuf, std::ops::Range<usize>)>,
     find_bar: Option<(Entity<FindBar>, Subscription)>,
+    export: Entity<ExportPanel>,
     show_status_bar: bool,
     _subscriptions: Vec<Subscription>,
 }
@@ -67,7 +69,8 @@ impl SumiWindow {
         } else {
             DEFAULT_WIDTH
         };
-        let subs = vec![
+        let export = cx.new(|_| ExportPanel::new());
+        let mut subs = vec![
             cx.subscribe_in(&editor, window, |this, _, ev: &EditorEvent, window, cx| {
                 this.on_editor_event(ev, window, cx);
             }),
@@ -113,6 +116,7 @@ impl SumiWindow {
                 },
             ),
         ];
+        subs.push(cx.observe(&export, |_, _, cx| cx.notify()));
         let mut this = Self {
             editor,
             menu_bar,
@@ -128,6 +132,7 @@ impl SumiWindow {
             sync_text: String::new(),
             full_sync: None,
             find_bar: None,
+            export,
             show_status_bar: true,
             _subscriptions: subs,
         };
@@ -562,6 +567,12 @@ impl SumiWindow {
                 self.sidebar.update(cx, |s, cx| s.set_files_view(view, cx));
                 cx.notify();
             }
+            id if crate::features::export::handles(id) => {
+                let (editor, export) = (self.editor.clone(), self.export.clone());
+                self.after_composition(window, cx, move |_, w, c| {
+                    export.update(c, |e, c| e.run_command(id, &editor, w, c));
+                });
+            }
             "file.open_folder" => self.prompt_open_folder(window, cx),
             "file.quick_open" => self.open_quick_open(window, cx),
             _ => {}
@@ -622,6 +633,19 @@ impl SumiWindow {
         let path = path.clone();
         let handle = window.window_handle();
         cx.defer(move |cx| crate::bootstrap::open_path(&path, Some(handle), cx));
+    }
+
+    fn on_export_with(
+        &mut self,
+        ExportWith(id): &ExportWith,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let request = ExportRequest::Profile(id.to_string());
+        let (editor, export) = (self.editor.clone(), self.export.clone());
+        self.after_composition(window, cx, move |_, w, c| {
+            export.update(c, |e, c| e.export(request, &editor, w, c));
+        });
     }
 
     fn on_set_theme(
@@ -1033,7 +1057,8 @@ impl Render for SumiWindow {
             .text_color(fg)
             .on_action(cx.listener(Self::on_run))
             .on_action(cx.listener(Self::on_open_recent))
-            .on_action(cx.listener(Self::on_set_theme));
+            .on_action(cx.listener(Self::on_set_theme))
+            .on_action(cx.listener(Self::on_export_with));
         if let Some(bar) = &self.menu_bar {
             // The drawn menu bar (A9) fills its parent, so it gets a fixed row.
             root = root.child(div().flex_none().w_full().h(px(30.)).child(bar.clone()));
@@ -1066,6 +1091,20 @@ impl Render for SumiWindow {
             .min_h_0()
             .relative()
             .child(self.editor.clone());
+        // Export / print / import notifications: a banner at the top of the
+        // content viewport, hidden while the find bar is open.
+        if self.find_bar.is_none() && self.export.read(cx).is_visible() {
+            content = content.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .flex()
+                    .justify_center()
+                    .child(self.export.clone()),
+            );
+        }
         if let Some((bar, _)) = &self.find_bar {
             content = content.child(
                 div()
