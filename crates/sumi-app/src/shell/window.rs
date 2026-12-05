@@ -51,7 +51,12 @@ impl SumiWindow {
     pub fn new(session: Session, window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
         let width = f32::from(window.viewport_size().width);
         let style = crate::theme::editor_style(&AppState::get(cx).theme, width, cx);
-        let editor = cx.new(|cx| Editor::new(DocSession(session), style, cx));
+        let render = crate::settings::render_settings(&AppState::get(cx).prefs);
+        let editor = cx.new(|cx| {
+            let mut e = Editor::new(DocSession(session), style, cx);
+            e.set_render_settings(render, cx);
+            e
+        });
         let status_bar = cx.new(|cx| StatusBar::new(editor.clone(), cx));
         let menu_bar = (!cfg!(target_os = "macos")).then(|| AppMenuBar::new(cx));
         let safety = Self::new_safety(&editor, window, cx);
@@ -199,7 +204,12 @@ impl SumiWindow {
     ) {
         let width = f32::from(window.viewport_size().width);
         let style = crate::theme::editor_style(&AppState::get(cx).theme, width, cx);
-        let editor = cx.new(|cx| Editor::new(DocSession(session), style, cx));
+        let render = crate::settings::render_settings(&AppState::get(cx).prefs);
+        let editor = cx.new(|cx| {
+            let mut e = Editor::new(DocSession(session), style, cx);
+            e.set_render_settings(render, cx);
+            e
+        });
         self._subscriptions[0] =
             cx.subscribe_in(&editor, window, |this, _, ev: &EditorEvent, window, cx| {
                 this.on_editor_event(ev, window, cx);
