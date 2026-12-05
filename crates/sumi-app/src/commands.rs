@@ -103,6 +103,7 @@ const VIEW: &[&str] = &[
     "view.toggle_sidebar",
     "view.outline",
     "view.file_tree",
+    "view.search",
     "-",
     "view.source_mode",
     "-",
