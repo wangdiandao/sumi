@@ -4,7 +4,7 @@
 //! page (headings of the current document, indented by level).
 
 use crate::commands::Run;
-use crate::features::workspace::{Workspace, WorkspaceChanged};
+use crate::features::workspace::{ListItem, Workspace, WorkspaceChanged};
 use crate::features::workspace_search::{OpenMatch, WorkspaceSearch};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -34,6 +34,15 @@ pub enum SidebarTab {
     /// Workspace content search (the tabs become "Files (back)" and
     /// "Search").
     Search,
+}
+
+/// How the Files page shows the workspace.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FilesView {
+    /// File tree.
+    Tree,
+    /// Flat file list with excerpts (articles view).
+    List,
 }
 
 /// What the window does for the sidebar.
@@ -89,6 +98,8 @@ pub struct Sidebar {
     list: UniformListScrollHandle,
     search: Entity<WorkspaceSearch>,
     renaming: Option<Renaming>,
+    files_view: FilesView,
+    items: Rc<Vec<ListItem>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -106,6 +117,7 @@ impl Sidebar {
         let subs = vec![
             cx.subscribe(&workspace, |this, ws, _: &WorkspaceChanged, cx| {
                 this.rows = ws.read(cx).rows();
+                this.items = ws.read(cx).items();
                 let root = ws.read(cx).root().map(std::path::Path::to_path_buf);
                 this.search.update(cx, |s, cx| s.set_root(root, cx));
                 cx.notify();
@@ -126,6 +138,8 @@ impl Sidebar {
             list: UniformListScrollHandle::new(),
             search,
             renaming: None,
+            files_view: FilesView::Tree,
+            items: Rc::default(),
             _subscriptions: subs,
         }
     }
@@ -150,6 +164,14 @@ impl Sidebar {
     /// Shows a page.
     pub fn set_tab(&mut self, tab: SidebarTab, cx: &mut Context<'_, Self>) {
         self.tab = tab;
+        cx.notify();
+    }
+
+    /// Shows the Files page as a tree or as the articles list
+    /// (Primary+Shift+3 / Primary+Shift+2).
+    pub fn set_files_view(&mut self, view: FilesView, cx: &mut Context<'_, Self>) {
+        self.tab = SidebarTab::Files;
+        self.files_view = view;
         cx.notify();
     }
 
@@ -372,7 +394,10 @@ impl Sidebar {
             )
     }
 
-    fn render_files(&self, cx: &mut Context<'_, Self>) -> AnyElement {
+    fn render_files(&self, window: &Window, cx: &mut Context<'_, Self>) -> AnyElement {
+        if self.workspace.read(cx).root().is_some() && self.files_view == FilesView::List {
+            return self.render_list(window, cx);
+        }
         if self.workspace.read(cx).root().is_none() {
             return v_flex()
                 .flex_1()
@@ -435,6 +460,7 @@ impl Sidebar {
                         let menu_weak = weak.clone();
                         h_flex()
                             .id(("tree-row", ix))
+                            .w_full()
                             .h(px(26.))
                             .pl(px(8. + 14. * row.level as f32))
                             .pr_2()
@@ -466,7 +492,106 @@ impl Sidebar {
                                 }
                             }))
                             .context_menu(move |menu, _, _| {
-                                file_menu(menu, &menu_weak, &menu_path, is_dir, can_undo)
+                                file_menu(
+                                    menu,
+                                    &menu_weak,
+                                    &menu_path,
+                                    is_dir,
+                                    can_undo,
+                                    FilesView::Tree,
+                                )
+                            })
+                    })
+                    .collect()
+            }),
+        )
+        .track_scroll(&self.list)
+        .flex_1()
+        .into_any_element()
+    }
+
+    /// Articles view: name (bold), excerpt (at most two lines), modified
+    /// time; more spacing in tall windows
+    /// (`docs/design/interface.md#file-tree-file-list`).
+    fn render_list(&self, window: &Window, cx: &mut Context<'_, Self>) -> AnyElement {
+        let items = self.items.clone();
+        let current = self.editor.read(cx).document().path().cloned();
+        let tall = f32::from(window.viewport_size().height) >= 1000.;
+        let row_h = if tall { 104. } else { 92. };
+        let selected_bg = cx.theme().accent;
+        let muted = cx.theme().muted_foreground;
+        let weak = cx.entity().downgrade();
+        let can_undo = self.workspace.read(cx).can_undo();
+        uniform_list(
+            "sidebar-list",
+            items.len(),
+            cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
+                range
+                    .filter_map(|ix| items.get(ix).cloned().map(|i| (ix, i)))
+                    .map(|(ix, item)| {
+                        let is_current = current.as_deref() == Some(item.path.as_path());
+                        let modified = item
+                            .modified
+                            .map(|t| {
+                                chrono::DateTime::<chrono::Local>::from(t)
+                                    .format("%Y-%m-%d %H:%M")
+                                    .to_string()
+                            })
+                            .unwrap_or_default();
+                        let path = item.path.clone();
+                        let menu_path = item.path.clone();
+                        let menu_weak = weak.clone();
+                        v_flex()
+                            .id(("list-row", ix))
+                            .w_full()
+                            .h(px(row_h))
+                            .px_3()
+                            .py_2()
+                            .gap_0p5()
+                            .cursor_pointer()
+                            .border_b_1()
+                            .border_color(cx.theme().border)
+                            .when(is_current, |d| d.bg(selected_bg))
+                            .hover(|s| s.bg(selected_bg))
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .text_sm()
+                                    .font_weight(FontWeight::BOLD)
+                                    .truncate()
+                                    .child(item.name),
+                            )
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .h(px(36.))
+                                    .overflow_hidden()
+                                    .text_xs()
+                                    .text_color(muted)
+                                    .line_clamp(2)
+                                    .child(plain_excerpt(
+                                        item.excerpt.as_deref().unwrap_or_default(),
+                                    )),
+                            )
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .text_xs()
+                                    .text_color(muted)
+                                    .child(modified),
+                            )
+                            .on_click(cx.listener(move |_, _, _, cx| {
+                                cx.emit(SidebarEvent::Open(path.clone()));
+                            }))
+                            .context_menu(move |menu, _, _| {
+                                file_menu(
+                                    menu,
+                                    &menu_weak,
+                                    &menu_path,
+                                    false,
+                                    can_undo,
+                                    FilesView::List,
+                                )
                             })
                     })
                     .collect()
@@ -520,44 +645,93 @@ impl Sidebar {
                 |n| n.to_string_lossy().into_owned(),
             );
         let workspace = self.workspace.downgrade();
-        h_flex().h(px(30.)).px_2().justify_center().child(
-            Button::new("sidebar-folder")
-                .ghost()
-                .xsmall()
-                .label(name)
-                .dropdown_caret(true)
-                .dropdown_menu(move |menu, _, _| {
-                    let ws = workspace.clone();
-                    menu.item(
-                        PopupMenuItem::new(t!("cmd.file.open_folder").to_string()).on_click(
-                            |_, window, cx| {
-                                window.dispatch_action(Box::new(Run("file.open_folder")), cx);
-                            },
-                        ),
-                    )
-                    .item(
-                        PopupMenuItem::new(t!("sidebar.search").to_string()).on_click(
-                            |_, window, cx| {
-                                window.dispatch_action(Box::new(Run("view.search")), cx);
-                            },
-                        ),
-                    )
-                    .item(
-                        PopupMenuItem::new(t!("sidebar.refresh").to_string()).on_click(
-                            move |_, _, cx| {
-                                ws.update(cx, |w, cx| w.refresh(cx)).ok();
-                            },
-                        ),
-                    )
-                }),
-        )
+        let root = self
+            .workspace
+            .read(cx)
+            .root()
+            .map(std::path::Path::to_path_buf);
+        let view = self.files_view;
+        let right = h_flex()
+            .gap_0p5()
+            .child(
+                Button::new("sidebar-view-toggle")
+                    .ghost()
+                    .xsmall()
+                    .icon(if view == FilesView::Tree {
+                        IconName::LayoutDashboard
+                    } else {
+                        IconName::Folder
+                    })
+                    .tooltip(if view == FilesView::Tree {
+                        t!("cmd.view.articles").to_string()
+                    } else {
+                        t!("cmd.view.file_tree").to_string()
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let next = if view == FilesView::Tree {
+                            FilesView::List
+                        } else {
+                            FilesView::Tree
+                        };
+                        this.set_files_view(next, cx);
+                    })),
+            )
+            .when_some(root, |d, root| {
+                d.child(
+                    Button::new("sidebar-new-file")
+                        .ghost()
+                        .xsmall()
+                        .icon(IconName::Plus)
+                        .tooltip(t!("file.menu.new_file").to_string())
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.file_action(FileAction::NewFile, root.clone(), true, window, cx);
+                        })),
+                )
+            });
+        h_flex()
+            .h(px(30.))
+            .px_2()
+            .justify_between()
+            .child(div().w(px(48.)))
+            .child(
+                Button::new("sidebar-folder")
+                    .ghost()
+                    .xsmall()
+                    .label(name)
+                    .dropdown_caret(true)
+                    .dropdown_menu(move |menu, _, _| {
+                        let ws = workspace.clone();
+                        menu.item(
+                            PopupMenuItem::new(t!("cmd.file.open_folder").to_string()).on_click(
+                                |_, window, cx| {
+                                    window.dispatch_action(Box::new(Run("file.open_folder")), cx);
+                                },
+                            ),
+                        )
+                        .item(
+                            PopupMenuItem::new(t!("sidebar.search").to_string()).on_click(
+                                |_, window, cx| {
+                                    window.dispatch_action(Box::new(Run("view.search")), cx);
+                                },
+                            ),
+                        )
+                        .item(
+                            PopupMenuItem::new(t!("sidebar.refresh").to_string()).on_click(
+                                move |_, _, cx| {
+                                    ws.update(cx, |w, cx| w.refresh(cx)).ok();
+                                },
+                            ),
+                        )
+                    }),
+            )
+            .child(right)
     }
 }
 
 impl Render for Sidebar {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let body = match self.tab {
-            SidebarTab::Files => self.render_files(cx),
+            SidebarTab::Files => self.render_files(window, cx),
             SidebarTab::Outline => self.render_outline(cx),
             SidebarTab::Search => div()
                 .flex_1()
@@ -586,6 +760,7 @@ fn file_menu(
     path: &std::path::Path,
     is_dir: bool,
     can_undo: bool,
+    view: FilesView,
 ) -> PopupMenu {
     let item = |label: &str, action: FileAction| {
         let sidebar = sidebar.clone();
@@ -611,6 +786,17 @@ fn file_menu(
         .item(item(&t!("file.menu.new_file"), FileAction::NewFile))
         .item(item(&t!("file.menu.new_folder"), FileAction::NewFolder))
         .item(item(&t!("sidebar.search"), FileAction::Search))
+        .item({
+            let sidebar = sidebar.clone();
+            let (label, next) = if view == FilesView::Tree {
+                (t!("cmd.view.articles"), FilesView::List)
+            } else {
+                (t!("cmd.view.file_tree"), FilesView::Tree)
+            };
+            PopupMenuItem::new(label.to_string()).on_click(move |_, _, cx| {
+                sidebar.update(cx, |s, cx| s.set_files_view(next, cx)).ok();
+            })
+        })
         .separator()
         .item(item(&t!("file.menu.rename"), FileAction::Rename))
         .item(item(&t!("file.menu.duplicate"), FileAction::Duplicate))
@@ -652,4 +838,51 @@ fn show_properties(path: &std::path::Path, window: &mut Window, cx: &mut App) {
     .to_string();
     let ok = t!("dialog.ok").to_string();
     drop(window.prompt(PromptLevel::Info, &name, Some(&detail), &[ok.as_str()], cx));
+}
+
+/// One flowing line of plain text for the articles view: line breaks and
+/// blank lines collapse, and leading block markers (`#`, `>`, list bullets)
+/// are dropped.
+fn plain_excerpt(raw: &str) -> String {
+    let mut out = String::new();
+    for line in raw.lines() {
+        let mut t = line.trim();
+        t = t
+            .trim_start_matches('#')
+            .trim_start_matches('>')
+            .trim_start();
+        for bullet in ["- ", "* ", "+ "] {
+            if let Some(rest) = t.strip_prefix(bullet) {
+                t = rest;
+            }
+        }
+        if t.is_empty() {
+            continue;
+        }
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(t);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::plain_excerpt;
+
+    #[test]
+    fn excerpts_flow_as_plain_text() {
+        assert_eq!(
+            plain_excerpt(
+                "# Alpha
+
+The quick fox.
+> quoted
+- item
+"
+            ),
+            "Alpha The quick fox. quoted item"
+        );
+    }
 }

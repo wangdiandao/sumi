@@ -11,18 +11,35 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 use sumi_workspace::{
-    ChangeProcessor, EntryFilter, EntryKind, FileOpError, FileOps, FileTree, FilterView,
-    ScanBudget, TreeRow, WorkspaceWatcher,
+    ChangeProcessor, DEFAULT_MAX_FETCH_COUNT_ON_FILE_LIST, EntryFilter, EntryKind, FileList,
+    FileOpError, FileOps, FileTree, FilterView, ScanBudget, TreeRow, WorkspaceWatcher,
 };
 
 /// The workspace changed (rows, root).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WorkspaceChanged;
 
+/// One row of the file list (articles view).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListItem {
+    /// File.
+    pub path: PathBuf,
+    /// File name.
+    pub name: String,
+    /// Content excerpt, once read.
+    pub excerpt: Option<String>,
+    /// Modification time.
+    pub modified: Option<std::time::SystemTime>,
+}
+
 /// One window's workspace.
 pub struct Workspace {
     tree: Option<FileTree>,
     rows: Rc<Vec<TreeRow>>,
+    /// The flat file list of the articles view.
+    list: Option<FileList>,
+    items: Rc<Vec<ListItem>>,
+    excerpts: Option<Task<()>>,
     scan: Option<Task<()>>,
     watch: Option<Task<()>>,
     /// File operations with one-step undo, kept apart from text history
@@ -41,6 +58,9 @@ impl Workspace {
         Self {
             tree: None,
             rows: Rc::default(),
+            list: None,
+            items: Rc::default(),
+            excerpts: None,
             scan: None,
             watch: None,
             ops: FileOps::new(),
@@ -56,6 +76,11 @@ impl Workspace {
     /// Visible rows of the file tree.
     pub fn rows(&self) -> Rc<Vec<TreeRow>> {
         self.rows.clone()
+    }
+
+    /// Rows of the file list (articles view), in display order.
+    pub fn items(&self) -> Rc<Vec<ListItem>> {
+        self.items.clone()
     }
 
     /// Every document and container in the workspace (Quick Open).
@@ -96,6 +121,9 @@ impl Workspace {
         let tree = FileTree::new(filter);
         let mut scanner = tree.scanner();
         self.tree = Some(tree);
+        self.list = EntryFilter::from_prefs(&root, FilterView::List, prefs)
+            .ok()
+            .map(FileList::new);
         self.refresh_rows(cx);
         self.scan = Some(cx.spawn(async move |this, cx| {
             let mut budget = ScanBudget::FIRST_BATCH;
@@ -109,10 +137,16 @@ impl Workspace {
                 scanner = s;
                 let complete = batch.complete;
                 let alive = this.update(cx, |this, cx| {
+                    if let Some(list) = &mut this.list {
+                        list.extend(batch.entries.iter().cloned());
+                    }
                     if let Some(tree) = &mut this.tree {
                         tree.extend(batch.entries);
                     }
                     this.refresh_rows(cx);
+                    if complete {
+                        this.load_excerpts(cx);
+                    }
                 });
                 if alive.is_err() || complete {
                     break;
@@ -165,7 +199,20 @@ impl Workspace {
                             }
                         }
                     }
+                    if let Some(list) = &mut this.list {
+                        if rescan {
+                            let root = list.root().to_path_buf();
+                            list.rescan(&root);
+                        }
+                        for change in &changes {
+                            let outcome = list.apply_change(change);
+                            if let Some(dir) = outcome.rescan {
+                                list.rescan(&dir);
+                            }
+                        }
+                    }
                     this.refresh_rows(cx);
+                    this.load_excerpts(cx);
                 });
                 if alive.is_err() {
                     break;
@@ -198,13 +245,64 @@ impl Workspace {
     /// Rescans the folder holding `path` after an operation, so the tree
     /// shows it without waiting for the watcher.
     fn after_op(&mut self, path: &Path, cx: &mut Context<'_, Self>) {
-        if let Some(tree) = &mut self.tree {
-            let dir = path.parent().unwrap_or(path).to_path_buf();
-            if dir.starts_with(tree.root()) {
-                tree.rescan(&dir);
-            }
+        let dir = path.parent().unwrap_or(path).to_path_buf();
+        if let Some(tree) = &mut self.tree
+            && dir.starts_with(tree.root())
+        {
+            tree.rescan(&dir);
+        }
+        if let Some(list) = &mut self.list
+            && dir.starts_with(list.root())
+        {
+            list.rescan(&dir);
         }
         self.refresh_rows(cx);
+        self.load_excerpts(cx);
+    }
+
+    /// Reads the next excerpts in the background, at most
+    /// `maxFetchCountOnFileList` per batch.
+    fn load_excerpts(&mut self, cx: &mut Context<'_, Self>) {
+        if self.excerpts.is_some() {
+            return;
+        }
+        let Some(list) = &self.list else {
+            return;
+        };
+        let batch: Vec<(PathBuf, EntryKind)> = list
+            .next_summary_batch(DEFAULT_MAX_FETCH_COUNT_ON_FILE_LIST)
+            .into_iter()
+            .filter_map(|p| {
+                let kind = list.sorted().into_iter().find(|e| e.path == p)?.kind;
+                Some((p, kind))
+            })
+            .collect();
+        if batch.is_empty() {
+            return;
+        }
+        self.excerpts = Some(cx.spawn(async move |this, cx| {
+            let read = cx
+                .background_spawn(async move {
+                    batch
+                        .into_iter()
+                        .map(|(p, kind)| {
+                            let text = sumi_workspace::read_excerpt(&p, kind).unwrap_or_default();
+                            (p, text)
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                if let Some(list) = &mut this.list {
+                    for (p, text) in read {
+                        list.set_summary(&p, text);
+                    }
+                }
+                this.excerpts = None;
+                this.refresh_rows(cx);
+            })
+            .ok();
+        }));
     }
 
     /// New File ("Untitled.md", numbered on clashes) in `dir`.
@@ -248,6 +346,9 @@ impl Workspace {
         if let Some(tree) = &mut self.tree {
             tree.remove(path);
         }
+        if let Some(list) = &mut self.list {
+            list.remove(path);
+        }
         self.after_op(&to, cx);
         Ok(to)
     }
@@ -270,6 +371,9 @@ impl Workspace {
         self.ops.move_to_trash(path)?;
         if let Some(tree) = &mut self.tree {
             tree.remove(path);
+        }
+        if let Some(list) = &mut self.list {
+            list.remove(path);
         }
         self.refresh_rows(cx);
         Ok(())
@@ -294,6 +398,14 @@ impl Workspace {
                 }
             }
             tree.rescan(&root);
+            if let Some(list) = &mut self.list {
+                for item in self.items.iter() {
+                    if !item.path.exists() {
+                        list.remove(&item.path);
+                    }
+                }
+                list.rescan(&root);
+            }
         }
         self.refresh_rows(cx);
         Ok(())
@@ -332,6 +444,22 @@ impl Workspace {
             self.tree
                 .as_ref()
                 .map(FileTree::visible_rows)
+                .unwrap_or_default(),
+        );
+        self.items = Rc::new(
+            self.list
+                .as_ref()
+                .map(|list| {
+                    list.sorted()
+                        .into_iter()
+                        .map(|e| ListItem {
+                            path: e.path.clone(),
+                            name: e.name(),
+                            excerpt: list.summary(&e.path).map(str::to_owned),
+                            modified: e.meta.modified,
+                        })
+                        .collect()
+                })
                 .unwrap_or_default(),
         );
         cx.emit(WorkspaceChanged);
@@ -445,5 +573,40 @@ mod tests {
             ws.update(cx, |w, cx| w.rename(&renamed, "a/b.md", cx))
                 .is_err()
         );
+    }
+
+    #[gpui_kit::test]
+    fn articles_list_is_flat_with_excerpts(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("sub")).unwrap();
+        std::fs::write(
+            dir.path().join("a.md"),
+            "# A
+
+First words.
+",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join("sub").join("b.md"),
+            "Second file.
+",
+        )
+        .unwrap();
+        cx.update(|cx| cx.set_global(state()));
+        let ws = cx.new(|_| Workspace {
+            watching: false,
+            ..Workspace::new()
+        });
+        let root = dir.path().to_path_buf();
+        ws.update(cx, |w, cx| w.open(root, cx));
+        cx.run_until_parked();
+        let items = cx.read(|cx| ws.read(cx).items());
+        let mut names: Vec<&str> = items.iter().map(|i| i.name.as_str()).collect();
+        names.sort_unstable();
+        assert_eq!(names, ["a.md", "b.md"], "folders are not listed");
+        assert!(items.iter().all(|i| i.excerpt.is_some()), "excerpts loaded");
+        let b = items.iter().find(|i| i.name == "b.md").unwrap();
+        assert!(b.excerpt.as_deref().unwrap().contains("Second file"));
     }
 }
