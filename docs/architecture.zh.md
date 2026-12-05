@@ -64,7 +64,7 @@ Sumi（墨）是一款基于 **Rust** 与 **GPUI（经由 GPUI Kit：`gpui-base`
 | 剪贴板 | GPUI 剪贴板 + `arboard` | `3.7` | 纯文本/图片走 GPUI；HTML 富文本格式走 `arboard` |
 | 单实例 | `interprocess` | `2.4` | 本地 socket / 命名管道转交启动参数 |
 | 设置 | `serde` + `serde_json` + `jsonc-parser` | `1` / `1` / `0.34` | `conf.user.json`（允许注释）与偏好设置存储 |
-| 联网 | `ureq`（rustls） | `3.5` | 检查 GitHub Releases 更新、下载安装包、拼写词典与上传工具下载 |
+| 联网 | `ureq`（rustls） | `3.5` | 检查 GitHub Releases 更新、下载安装包、拼写词典与上传工具下载；编辑器加载文档中的远程图片（`sumi-editor`，[网络与隐私](design/quality.zh.md#network-privacy)） |
 | MathML | `pulldown-latex` | `0.8` | “复制为 MathML”的 TeX → MathML 转换（[A17](#a17)） |
 | macOS 平台桥接 | `objc2` / `objc2-foundation` | `0.6` / `0.3` | 系统文件版本（NSFileVersion）等 GPUI 未提供的 macOS 能力（[A18](#a18)） |
 | 哈希与原子写入 | `sha2` / `tempfile` / `directories` | `0.11` / `3` / `6` | 磁盘基线 hash、安装包校验、同目录临时文件 + 原子替换、用户数据目录 |
