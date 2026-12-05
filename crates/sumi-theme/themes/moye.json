@@ -33,6 +33,7 @@
     "lineHeight": 1.6,
     "codeFontSize": 0.9,
     "bodyAlign": "left",
+    "rootFontSizeBreakpoints": [],
     "headings": {
       // Mixed weights: the two largest levels regular, the rest bold.
       "h1": { "size": 2.25, "weight": 400, "align": "left", "italic": false, "divider": "none" },

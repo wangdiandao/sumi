@@ -2,7 +2,10 @@
 //! style snapshot (`docs/architecture.md#settings-and-themes`, A1).
 
 use gpui_kit::component::theme::{Theme as UiTheme, ThemeConfig, ThemeMode};
-use gpui_kit::{App, FontWeight, HighlightStyle, Hsla, StyleRefinement, Window, px, rems, rgba};
+use gpui_kit::{
+    App, FontStyle, FontWeight, HighlightStyle, Hsla, SharedString, StyleRefinement, TextAlign,
+    Window, px, rems, rgba,
+};
 use rust_i18n::t;
 use std::rc::Rc;
 use sumi_editor::{EditorLabels, EditorStyle};
@@ -55,9 +58,31 @@ fn fill(color: Hsla) -> StyleRefinement {
 pub fn editor_style(theme: &Theme, window_width: f32, cx: &App) -> EditorStyle {
     let mut style = EditorStyle::from_app(cx);
     let c = &theme.colors;
-    let headings: Vec<(f32, u16)> = (1..=6)
-        .map(|l| theme.heading(l).map_or((1.0, 700), |h| (h.size, h.weight)))
+    // Heading size, weight, alignment and italics per level; the heading
+    // font list falls back to the body font.
+    let headings: Vec<(f32, u16, bool, bool, bool)> = (1..=6)
+        .map(|l| {
+            theme
+                .heading(l)
+                .map_or((1.0, 700, false, false, false), |h| {
+                    (
+                        h.size,
+                        h.weight,
+                        h.align == sumi_theme::HeadingAlign::Center,
+                        h.italic,
+                        h.divider == sumi_theme::HeadingDivider::Full,
+                    )
+                })
+        })
         .collect();
+    let rule = hsla(c.border);
+    let body_family = first_family(&theme.fonts.body);
+    let heading_family = theme
+        .fonts
+        .heading
+        .as_deref()
+        .and_then(first_family)
+        .or_else(|| body_family.clone());
     style.text = style
         .text
         .with_foreground(hsla(c.foreground))
@@ -73,21 +98,48 @@ pub fn editor_style(theme: &Theme, window_width: f32, cx: &App) -> EditorStyle {
         })
         .with_table(fill(hsla(c.background)))
         .with_table_head(fill(hsla(c.code_background)))
+        .with_blockquote_style({
+            let mut q = StyleRefinement::default();
+            if theme.blocks.blockquote_italic {
+                q.text.font_style = Some(FontStyle::Italic);
+            }
+            q
+        })
         .with_dark(theme.is_dark())
         .with_heading(move |level| {
-            let (size, weight) = headings
+            let (size, weight, center, italic, divider) = headings
                 .get(usize::from(level.max(1)) - 1)
                 .copied()
-                .unwrap_or((1.0, 700));
+                .unwrap_or((1.0, 700, false, false, false));
             let mut s = StyleRefinement::default();
             s.text.font_size = Some(rems(size).into());
             s.text.font_weight = Some(FontWeight(f32::from(weight)));
+            s.text.font_family.clone_from(&heading_family);
+            if center {
+                s.text.text_align = Some(TextAlign::Center);
+            }
+            if italic {
+                s.text.font_style = Some(FontStyle::Italic);
+            }
+            if divider {
+                s.border_widths.bottom = Some(px(1.).into());
+                s.border_color = Some(rule);
+                s.padding.bottom = Some(rems(0.3).into());
+            }
             s
         });
     style.caret = hsla(c.foreground);
     style.selection = hsla(c.selection_background);
     style.muted = hsla(c.markup_foreground);
-    style.font_size = px(theme.body_font_size(None));
+    style.font_size = px(theme.body_font_size(None, window_width));
+    style.font_family = body_family;
+    for (ix, rule) in style.short_rules.iter_mut().enumerate() {
+        *rule = u8::try_from(ix + 1)
+            .ok()
+            .and_then(|level| theme.heading(level))
+            .is_some_and(|h| h.divider == sumi_theme::HeadingDivider::Short);
+    }
+    style.rule = hsla(c.border);
     style.max_width = Some(px(theme.body_max_width(window_width)));
     style.diagram = DiagramOptions::from_theme(theme);
     style.labels = EditorLabels {
@@ -100,4 +152,25 @@ pub fn editor_style(theme: &Theme, window_width: f32, cx: &App) -> EditorStyle {
         line_column: t!("preview.line_column").to_string().into(),
     };
     style
+}
+
+/// The first concrete family of a CSS-style font list: GPUI takes one
+/// family per run, so generic names (`serif`, `sans-serif`) are skipped
+/// and the UI font is used instead.
+fn first_family(list: &[String]) -> Option<SharedString> {
+    list.iter()
+        .map(|f| f.trim().trim_matches(['"', '\'']))
+        .find(|f| {
+            !f.is_empty()
+                && !matches!(
+                    f.to_ascii_lowercase().as_str(),
+                    "serif"
+                        | "sans-serif"
+                        | "monospace"
+                        | "system-ui"
+                        | "-apple-system"
+                        | "cursive"
+                )
+        })
+        .map(|f| SharedString::from(f.to_owned()))
 }

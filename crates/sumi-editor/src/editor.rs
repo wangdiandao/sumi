@@ -6,7 +6,7 @@
 use crate::derived::{
     DerivedStats, DerivedStore, Presentation, RenderEnv, RenderSettings, code_digest,
 };
-use crate::model::{Composition, Derived, ModelOptions, VBlock, ViewModel};
+use crate::model::{Composition, Derived, LeafKind, ModelOptions, VBlock, ViewModel};
 use crate::preview::{BlockBounds, EditorLabels, PreviewTheme, decode_image};
 use crate::render::{DerivedCx, MarkColors, Rendered, render_model_with};
 use crate::search::{SearchCorpus, SearchScope};
@@ -174,6 +174,13 @@ pub struct EditorStyle {
     pub text: TextViewStyle,
     /// Body font size.
     pub font_size: Pixels,
+    /// Body font family (`None` = the UI font).
+    pub font_family: Option<SharedString>,
+    /// Heading levels (index 0 = H1) drawn with a short centered rule
+    /// below them, and the rule color.
+    pub short_rules: [bool; 6],
+    /// Color of heading rules.
+    pub rule: Hsla,
     /// Maximum body width (`None` = full width).
     pub max_width: Option<Pixels>,
     /// Horizontal padding of the body.
@@ -230,6 +237,9 @@ impl EditorStyle {
             },
             labels: EditorLabels::default(),
             font_size: px(16.),
+            font_family: None,
+            short_rules: [false; 6],
+            rule: text.muted_foreground(),
             max_width: Some(px(860.)),
             padding_x: px(30.),
             padding_y: px(40.),
@@ -1496,7 +1506,34 @@ impl Render for Editor {
             .map(|(ix, block)| {
                 let flow = FlowPosition::at(&refs, ix, ix + 1 == refs.len());
                 let id = crate::model_block_id(&model, ix);
-                block.render_with_id(id, flow, &rcx, window, cx)
+                let element = block.render_with_id(id, flow, &rcx, window, cx);
+                let short_rule = match model.blocks.get(ix) {
+                    Some(VBlock::Leaf {
+                        kind: LeafKind::Heading(level),
+                        ..
+                    }) => self
+                        .style
+                        .short_rules
+                        .get(usize::from(level.saturating_sub(1)))
+                        .copied()
+                        .unwrap_or(false),
+                    _ => false,
+                };
+                if short_rule {
+                    // A short centered rule under the heading (theme token).
+                    div()
+                        .child(element)
+                        .child(
+                            div()
+                                .flex()
+                                .justify_center()
+                                .pb_2()
+                                .child(div().w(rems(4.)).h(px(1.)).bg(self.style.rule)),
+                        )
+                        .into_any_element()
+                } else {
+                    element
+                }
             })
             .collect();
 
@@ -1594,13 +1631,14 @@ impl Render for Editor {
         if let Some(w) = self.style.max_width {
             body = body.max_w(w + self.style.padding_x * 2.);
         }
-        root.child(
-            div()
-                .w_full()
-                .flex()
-                .justify_center()
-                .child(body.text_size(self.style.font_size).child(element)),
-        )
+        root.child(div().w_full().flex().justify_center().child({
+            let body = body.text_size(self.style.font_size);
+            match &self.style.font_family {
+                Some(family) => body.font_family(family.clone()),
+                None => body,
+            }
+            .child(element)
+        }))
         .into_any_element()
     }
 }

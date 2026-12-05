@@ -224,6 +224,7 @@ Constraints:
 - The save barrier only requires editing-surface text to be committed and the model to agree with the text; the export barrier additionally waits for visual resources ([Content-ready barriers](design/document.md#content-ready-barriers)).
 - Draft backup is always on and stored in the user data directory; cleanup only touches files that are recorded in a manifest, live in an application-managed directory, and are not referenced by a current task ([Cancellation and cleanup](design/rendering.md#cancellation-cleanup)).
 - File watching is based on `notify` with event sequence numbers; `.textpack` does not participate in external-modification detection ([Directory and archive containers](design/document.md#directory-archive-containers)).
+- Containers: `sumi-workspace` owns the `.textbundle` / `.textpack` formats; `sumi-persist` owns the session and save flow and reaches the formats through its `ContainerIo` trait, which `sumi-app` implements on top of `sumi-workspace` (the DAG has no `sumi-persist` → `sumi-workspace` edge). A container session's document path is the container; the body member is read and written atomically; `.textpack` is extracted into a `TempRegistry` job under the application temporary directory and repacked over the archive with an atomic replace. The disk baseline is the body member's for `.textbundle` (external-modification checks compare the body) and the archive's for `.textpack` (recorded only; never reported as modified).
 
 <a id="multi-window-sync"></a>
 
@@ -287,6 +288,7 @@ A few mechanisms in the product specification assume browser / Electron technolo
 | <a id="a19"></a>A19 | Chromium Developer Tools, "Inspect Element" | Opens the GPUI interface inspector (`gpui-kit` `inspector` feature) when debugging is enabled; otherwise the menu items are disabled | Release builds do not provide the inspector by default |
 | <a id="a20"></a>A20 | Web icon font | An SVG icon set distributed with the application (`gpui-component` `Icon` + GPUI Kit assets, plus Sumi's own icons) | Size and color rules are unchanged |
 | <a id="a21"></a>A21 | Electron main process and cross-process IPC for host capabilities (open, save, backup, watch, export) | An in-process host layer: the [Logical host capabilities](design/workspace.md#logical-host-capabilities) are a typed Rust API (`sumi-host` contract, file access through the `sumi-persist` / `sumi-workspace` file-system boundaries) instead of IPC messages | None: request identity, validation and the error contract are unchanged |
+| <a id="a22"></a>A22 | CSS `text-align: justify` for theme body text (Folio) | GPUI text layout aligns left, center or right only; in the editor justified bodies are laid out left-aligned. Exported HTML keeps `text-align: justify` from the theme CSS | **Deviation**: Folio paragraphs are not justified in Live Preview and Source Code Mode |
 
 <a id="ecosystem-reuse"></a>
 

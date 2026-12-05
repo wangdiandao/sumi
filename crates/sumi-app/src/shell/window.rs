@@ -69,6 +69,28 @@ impl SumiWindow {
                 window,
                 |this, _, ev: &SidebarEvent, window, cx| match ev {
                     SidebarEvent::Open(path) => this.switch_to(path.clone(), window, cx),
+                    SidebarEvent::OpenInNewWindow(path) => {
+                        let path = path.clone();
+                        cx.defer(move |cx| crate::bootstrap::open_path(&path, None, cx));
+                    }
+                    SidebarEvent::Renamed(from, to) => {
+                        // The open document follows a rename of itself or
+                        // of a folder above it.
+                        if let Some(current) = this.path(cx)
+                            && let Ok(rest) = current.strip_prefix(from)
+                        {
+                            let moved = if rest.as_os_str().is_empty() {
+                                to.clone()
+                            } else {
+                                to.join(rest)
+                            };
+                            this.editor.update(cx, |e, _| {
+                                e.document_mut().set_path(Some(moved));
+                            });
+                            this.update_title(window, cx);
+                            cx.notify();
+                        }
+                    }
                     SidebarEvent::OpenAt(path, range) => {
                         this.reveal_after_switch = Some((path.clone(), range.clone()));
                         this.switch_to(path.clone(), window, cx);

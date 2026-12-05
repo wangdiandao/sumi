@@ -224,6 +224,7 @@ crates/sumi-app/src/
 - 保存屏障只要求编辑表面文本已提交、模型与文本一致；导出屏障另需等待可视资源（[内容就绪屏障](design/document.zh.md#content-ready-barriers)）。
 - 草稿备份始终开启，存放于用户数据目录；清理只作用于有清单记录、位于应用管理目录且未被当前任务引用的文件（[取消与清理](design/rendering.zh.md#cancellation-cleanup)）。
 - 文件监视基于 `notify`，带事件序号；`.textpack` 不参与外部修改检测（[目录与压缩容器](design/document.zh.md#directory-archive-containers)）。
+- 容器：`sumi-workspace` 负责 `.textbundle` / `.textpack` 格式；`sumi-persist` 负责会话与保存流程，通过自有的 `ContainerIo` trait 访问容器格式，由 `sumi-app` 基于 `sumi-workspace` 实现（DAG 中没有 `sumi-persist` → `sumi-workspace` 边）。容器会话的文档路径是容器本身，正文成员以原子方式读写；`.textpack` 解压到应用临时目录下由 `TempRegistry` 登记的任务目录，保存时重新打包并原子替换原压缩包。磁盘基线对 `.textbundle` 取正文成员（外部修改检查比较正文），对 `.textpack` 取压缩包（仅记录，不报告外部修改）。
 
 <a id="multi-window-sync"></a>
 
@@ -287,6 +288,7 @@ crates/sumi-app/src/
 | <a id="a19"></a>A19 | Chromium 开发者工具、“检查元素” | 启用调试时打开 GPUI 界面检查器（`gpui-kit` `inspector` 特性），否则菜单项禁用 | 发布构建默认不提供检查器 |
 | <a id="a20"></a>A20 | 网页图标字体 | 随应用分发的 SVG 图标集（`gpui-component` `Icon` + GPUI Kit 资源，另加 Sumi 自有图标） | 尺寸与颜色规则不变 |
 | <a id="a21"></a>A21 | Electron 主进程与宿主能力（打开、保存、备份、监视、导出）的跨进程 IPC | 同进程宿主层：[逻辑宿主能力](design/workspace.zh.md#logical-host-capabilities) 以类型化 Rust API 提供（`sumi-host` 合同，文件访问经 `sumi-persist` / `sumi-workspace` 的文件系统边界），不走 IPC 消息 | 无：请求身份、校验与错误合同不变 |
+| <a id="a22"></a>A22 | 主题正文的 CSS `text-align: justify`（书卷） | GPUI 文本排版只支持左、居中、右对齐；编辑器中两端对齐的正文按左对齐排版，导出的 HTML 保留主题 CSS 中的 `text-align: justify` | **偏差**：实时预览与源代码模式中书卷正文不做两端对齐 |
 
 <a id="ecosystem-reuse"></a>
 
