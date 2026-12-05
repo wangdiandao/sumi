@@ -22,6 +22,7 @@ sumi-editor = { path = "crates/sumi-editor" }
 sumi-host = { path = "crates/sumi-host" }
 sumi-workspace = { path = "crates/sumi-workspace" }
 sumi-persist = { path = "crates/sumi-persist" }
+sumi-render = { path = "crates/sumi-render" }
 
 # UI framework (docs/architecture.md#tech-stack): the only GPUI entry point
 gpui-kit = "=0.12.0"
@@ -56,6 +57,34 @@ grep-matcher = "0.1"
 ureq = { version = "3.5", default-features = false, features = ["rustls"] }
 spellbook = "0.4"
 whatlang = "0.18"
+# Diagrams: only the Mermaid families listed in docs/design/rendering.md#syntax-entry-points-supported-set
+merman = { version = "0.11", default-features = false, features = [
+    "svg",
+    "layout-cytoscape",
+    "layout-elk",
+    "diagram-architecture",
+    "diagram-block",
+    "diagram-c4",
+    "diagram-class",
+    "diagram-er",
+    "diagram-flowchart",
+    "diagram-gantt",
+    "diagram-git-graph",
+    "diagram-journey",
+    "diagram-kanban",
+    "diagram-mindmap",
+    "diagram-packet",
+    "diagram-pie",
+    "diagram-quadrant-chart",
+    "diagram-radar",
+    "diagram-requirement",
+    "diagram-sankey",
+    "diagram-sequence",
+    "diagram-state",
+    "diagram-timeline",
+    "diagram-treemap",
+    "diagram-xychart",
+] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"
