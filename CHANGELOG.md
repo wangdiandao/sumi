@@ -23,3 +23,4 @@ See [versioning and releases](docs/release.md) for the version policy, the versi
 - Open and save TextBundle and TextPack documents: the container opens as one document, attachments that the text no longer references are backed up and removed on save, and Save As can create either container.
 - Articles view (Primary+Shift+2): the workspace files as a flat list with excerpts and modified times; toggle and New File in the sidebar bottom bar.
 - Paper, Folio and Journal themes.
+- File > Export: PDF, HTML, HTML without styles and image export with math, diagrams and highlighted code, Pandoc formats and custom commands, with progress and Cancel, Export with Previous Settings (Primary+Shift+E) and Export and Overwrite with Previous Settings; File > Print (Alt+Shift+P) hands the paged PDF to the system PDF viewer; File > Import converts Word, RTF, LaTeX, reStructuredText, Org, wiki, Epub, Textile and OPML through Pandoc, with a download link when Pandoc is not installed.

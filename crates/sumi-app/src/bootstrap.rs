@@ -363,7 +363,7 @@ fn open_path_with(path: &Path, prefer: Option<AnyWindowHandle>, replace: bool, c
 
 /// Rebuilds the menus of all windows (recent files, themes).
 pub fn refresh_menus(cx: &mut App) {
-    let (recent, themes, current) = cx.update_global::<AppState, _>(|s, _| {
+    let (recent, themes, current, export) = cx.update_global::<AppState, _>(|s, _| {
         let themes: Vec<(String, String)> = s
             .themes
             .list()
@@ -376,11 +376,12 @@ pub fn refresh_menus(cx: &mut App) {
                 (info.id.clone(), name)
             })
             .collect();
-        (s.recent_files(), themes, s.theme_id.clone())
+        let export = crate::features::export::menu_profiles(&s.prefs);
+        (s.recent_files(), themes, s.theme_id.clone(), export)
     });
-    let menus = commands::menus(&recent, &themes, &current);
+    let menus = commands::menus(&recent, &themes, &current, &export);
     GlobalState::global_mut(cx).set_app_menus(menus.into_iter().map(Menu::owned).collect());
-    cx.set_menus(commands::menus(&recent, &themes, &current));
+    cx.set_menus(commands::menus(&recent, &themes, &current, &export));
     let windows = AppState::get(cx).windows.clone();
     for (_, view) in windows {
         if let Some(view) = view.upgrade() {
