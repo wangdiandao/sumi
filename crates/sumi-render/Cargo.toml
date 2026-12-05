@@ -16,6 +16,12 @@ sumi-config.workspace = true
 html5ever.workspace = true
 syntect.workspace = true
 two-face.workspace = true
+sumi-document.workspace = true
+sumi-syntax.workspace = true
+ratex-parser.workspace = true
+ratex-layout.workspace = true
+ratex-svg.workspace = true
+ratex-types.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]

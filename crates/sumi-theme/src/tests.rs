@@ -37,8 +37,16 @@ fn bundled_themes_are_complete_and_valid() {
         .collect();
     assert_eq!(
         ids,
-        [("qingjian", Mode::Light, true), ("moye", Mode::Dark, true)]
+        [
+            ("qingjian", Mode::Light, true),
+            ("moye", Mode::Dark, true),
+            ("zhiye", Mode::Light, true),
+            ("shujuan", Mode::Light, true),
+            ("qingkan", Mode::Light, true),
+        ]
     );
+    let bundled: Vec<&str> = BUNDLED_THEMES.iter().map(|(id, _)| *id).collect();
+    assert_eq!(bundled, BUILTIN_THEMES);
     for (id, text) in BUNDLED_THEMES {
         assert!(BUILTIN_THEMES.contains(id));
         // Every token is present and valid: strict parse, no defaults involved.
@@ -121,10 +129,98 @@ fn body_max_width_breakpoints() {
         assert_eq!(clean.body_max_width(w), c, "Clean W={w}");
         assert_eq!(midnight.body_max_width(w), m, "Midnight W={w}");
     }
+    // docs/design/interface.md#five-built-themes.
+    let paper = registry.get("zhiye").unwrap();
+    let folio = registry.get("shujuan").unwrap();
+    let journal = registry.get("qingkan").unwrap();
+    for (w, p, f, j) in [
+        (800.0, 640.0, 960.0, 914.0),
+        (1399.0, 640.0, 960.0, 914.0),
+        (1400.0, 914.0, 1100.0, 1100.0),
+        (1699.0, 914.0, 1100.0, 1100.0),
+        (1700.0, 914.0, 1100.0, 1200.0),
+        (2560.0, 914.0, 1100.0, 1200.0),
+    ] {
+        assert_eq!(paper.body_max_width(w), p, "Paper W={w}");
+        assert_eq!(folio.body_max_width(w), f, "Folio W={w}");
+        assert_eq!(journal.body_max_width(w), j, "Journal W={w}");
+    }
     // The content box never exceeds the available width.
     assert_eq!(clean.content_width(1280.0, 1010.0), 860.0);
     assert_eq!(clean.content_width(900.0, 600.0), 600.0);
     assert_eq!(clean.content_width(900.0, -5.0), 0.0);
+}
+
+#[test]
+fn paper_folio_journal() {
+    let registry = ThemeRegistry::builtin();
+    let paper = registry.get("zhiye").unwrap();
+    let folio = registry.get("shujuan").unwrap();
+    let journal = registry.get("qingkan").unwrap();
+    let clean = clean();
+    // Font roles (docs/design/interface.md#font-roles).
+    assert_eq!(paper.fonts.body, ["PT Serif", "serif"]);
+    assert_eq!(paper.heading_fonts(), paper.fonts.body.as_slice());
+    assert_eq!(&folio.fonts.body[0], "Vollkorn");
+    assert!(folio.fonts.body.iter().any(|f| f == "Palatino"));
+    assert!(folio.fonts.body.iter().any(|f| f == "Times"));
+    assert_eq!(folio.heading_fonts(), folio.fonts.body.as_slice());
+    assert_eq!(&journal.fonts.body[0], "Merriweather");
+    assert_eq!(&journal.heading_fonts()[0], "Lato");
+    for t in [paper, folio, journal] {
+        assert!(!t.is_dark(), "{}", t.name);
+        for family in [&t.fonts.body[0], &t.heading_fonts()[0]] {
+            assert!(is_bundled_family(family), "{family}");
+        }
+    }
+    // Paper: beige background, dark text, regular H1 with a rule, italic
+    // blockquotes with a left rule.
+    let c = paper.colors.background;
+    assert!(c.r > c.b && c.r < 255, "beige");
+    let h1 = paper.heading(1).unwrap();
+    assert_eq!((h1.weight, h1.divider), (400, HeadingDivider::Full));
+    assert!(paper.blocks.blockquote_italic && paper.blocks.blockquote_rule_width > 0.0);
+    // Folio: near-white, justified, larger root, H1–H3 centered regular, H3
+    // italic, short rule under H2.
+    assert_ne!(folio.colors.background, Color::rgb(255, 255, 255));
+    assert_eq!(folio.typography.body_align, BodyAlign::Justify);
+    assert!(folio.typography.root_font_size > clean.typography.root_font_size);
+    for level in 1..=3 {
+        let h = folio.heading(level).unwrap();
+        assert_eq!(
+            (h.align, h.weight, h.italic),
+            (HeadingAlign::Center, 400, level == 3)
+        );
+    }
+    assert_eq!(folio.heading(2).unwrap().divider, HeadingDivider::Short);
+    // Journal: white, purple-toned links, smaller root, bold left headings,
+    // sizes stepping up at 768 and 1024.
+    assert_eq!(journal.colors.background, Color::rgb(255, 255, 255));
+    let link = journal.colors.link;
+    assert!(link.b > link.g && link.r > link.g, "purple");
+    assert!(
+        journal
+            .headings()
+            .iter()
+            .all(|h| h.weight == 700 && h.align == HeadingAlign::Left)
+    );
+    for (w, root) in [
+        (500.0, 13.0),
+        (767.0, 13.0),
+        (768.0, 14.0),
+        (1023.0, 14.0),
+        (1024.0, 15.0),
+        (1920.0, 15.0),
+    ] {
+        assert_eq!(journal.root_font_size(w), root, "W={w}");
+        assert_eq!(journal.body_font_size(None, w), root, "W={w}");
+        assert!(root < clean.root_font_size(w));
+    }
+    // A custom size scales the body from the root size at that width.
+    assert_eq!(journal.body_font_size(Some(18), 800.0), 18.0);
+    assert_eq!(journal.body_scale(Some(28), 800.0), 24.0 / 14.0);
+    // Themes without tiers keep their root size.
+    assert_eq!(clean.root_font_size(2000.0), 16.0);
 }
 
 #[test]
@@ -141,6 +237,26 @@ fn em_lengths_resolve_against_root_font_size() {
     assert_eq!(r.diagnostics, []);
     assert_eq!(r.theme.body_max_width(1000.0), 720.0);
     assert_eq!(r.theme.body_max_width(1800.0), 914.0);
+    // em resolves against the root size of the current width tier.
+    let over = r#"{ "typography": { "rootFontSizeBreakpoints": [{ "minWindowWidth": 1200, "rootFontSize": 20 }] },
+        "layout": { "bodyMaxWidth": "40em", "bodyMaxWidthBreakpoints": [] } }"#;
+    let r = registry.resolve("qingjian", Some(over), None);
+    assert_eq!(r.diagnostics, []);
+    assert_eq!(r.theme.body_max_width(1000.0), 640.0);
+    assert_eq!(r.theme.body_max_width(1200.0), 800.0);
+    // Tiers must ascend and stay in range.
+    let bad = r#"{ "typography": { "rootFontSizeBreakpoints": [
+        { "minWindowWidth": 1024, "rootFontSize": 16 }, { "minWindowWidth": 768, "rootFontSize": 15 }] } }"#;
+    let r = registry.resolve("qingkan", None, Some(bad));
+    assert_eq!(
+        kinds(&r.diagnostics),
+        [diag(
+            "qingkan.user.json",
+            "typography.rootFontSizeBreakpoints",
+            DiagnosticKind::InvalidValue
+        )]
+    );
+    assert_eq!(r.theme.root_font_size(800.0), 14.0);
 }
 
 #[test]
@@ -148,12 +264,12 @@ fn sidebar_and_font_size() {
     let t = clean();
     assert_eq!(t.default_sidebar_width(1001.0), 270.0);
     assert_eq!(t.default_sidebar_width(1000.0), 240.0);
-    assert_eq!(t.body_font_size(None), 16.0);
-    assert_eq!(t.body_font_size(Some(20)), 20.0);
-    assert_eq!(t.body_font_size(Some(30)), 24.0);
-    assert_eq!(t.body_font_size(Some(2)), 9.0);
-    assert_eq!(t.body_scale(Some(20)), 1.25);
-    assert_eq!(t.body_scale(None), 1.0);
+    assert_eq!(t.body_font_size(None, 1280.0), 16.0);
+    assert_eq!(t.body_font_size(Some(20), 1280.0), 20.0);
+    assert_eq!(t.body_font_size(Some(30), 1280.0), 24.0);
+    assert_eq!(t.body_font_size(Some(2), 1280.0), 9.0);
+    assert_eq!(t.body_scale(Some(20), 1280.0), 1.25);
+    assert_eq!(t.body_scale(None, 1280.0), 1.0);
 }
 
 #[test]
@@ -263,11 +379,11 @@ fn invalid_values_are_ignored_and_reported() {
 #[test]
 fn unknown_theme_resolves_default() {
     let registry = ThemeRegistry::builtin();
-    let r = registry.resolve("zhiye", None, None);
+    let r = registry.resolve("missing", None, None);
     assert_eq!(r.id, DEFAULT_THEME);
     assert_eq!(
         kinds(&r.diagnostics),
-        [diag("zhiye", "", DiagnosticKind::ThemeNotFound)]
+        [diag("missing", "", DiagnosticKind::ThemeNotFound)]
     );
     assert_eq!(r.theme, clean());
 }
@@ -331,6 +447,9 @@ fn user_theme_folder() {
         [
             ("qingjian", "Clean", Mode::Light, true),
             ("moye", "Midnight", Mode::Dark, true),
+            ("zhiye", "Paper", Mode::Light, true),
+            ("shujuan", "Folio", Mode::Light, true),
+            ("qingkan", "Journal", Mode::Light, true),
             ("Alpha", "Alpha", Mode::Light, false),
             ("night-owl", "Night Owl", Mode::Dark, false),
         ]
