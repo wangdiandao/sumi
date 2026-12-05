@@ -2,12 +2,17 @@ name: Release
 
 # Builds the installers of docs/release.md#installer-packaging on all three
 # platforms. A `vX.Y.Z` tag publishes them with their checksums to the
-# GitHub Release; a manual run (workflow_dispatch) never publishes and only
-# uploads them as workflow artifacts.
+# GitHub Release; a manual run (workflow_dispatch) or a pull request that
+# touches packaging never publishes and only uploads them as workflow artifacts.
 
 on:
   push:
     tags: ['v*.*.*']
+  pull_request:
+    paths:
+      - 'packaging/**'
+      - 'xtask/**'
+      - '.github/workflows/release.yml'
   workflow_dispatch:
 
 permissions:
