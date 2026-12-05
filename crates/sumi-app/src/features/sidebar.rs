@@ -7,7 +7,8 @@ use crate::commands::Run;
 use crate::features::workspace::{Workspace, WorkspaceChanged};
 use crate::features::workspace_search::{OpenMatch, WorkspaceSearch};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -44,6 +45,38 @@ pub enum SidebarEvent {
     JumpTo(usize),
     /// Open a file and select a range (search result).
     OpenAt(PathBuf, std::ops::Range<usize>),
+    /// Open a file in a new window.
+    OpenInNewWindow(PathBuf),
+    /// A file or folder was renamed (the open document may follow it).
+    Renamed(PathBuf, PathBuf),
+}
+
+/// File tree context-menu commands
+/// (`docs/design/workspace.md#create-rename-copy-move-delete`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FileAction {
+    Open,
+    OpenInNewWindow,
+    Undo,
+    NewFile,
+    NewFolder,
+    Search,
+    Rename,
+    Duplicate,
+    Delete,
+    Properties,
+    CopyPath,
+    OpenLocation,
+    ExpandAll,
+    CollapseAll,
+}
+
+/// Inline rename state: errors are shown inside the input box.
+struct Renaming {
+    path: PathBuf,
+    input: Entity<InputState>,
+    error: Option<String>,
+    _subscription: Subscription,
 }
 
 /// Sidebar state.
@@ -55,6 +88,7 @@ pub struct Sidebar {
     outline: Rc<Vec<HeadingEntry>>,
     list: UniformListScrollHandle,
     search: Entity<WorkspaceSearch>,
+    renaming: Option<Renaming>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -91,6 +125,7 @@ impl Sidebar {
             outline,
             list: UniformListScrollHandle::new(),
             search,
+            renaming: None,
             _subscriptions: subs,
         }
     }
@@ -123,6 +158,165 @@ impl Sidebar {
         self.tab = SidebarTab::Search;
         let input = self.search.read(cx).focus_handle(cx);
         input.focus(window, cx);
+        cx.notify();
+    }
+
+    fn file_action(
+        &mut self,
+        action: FileAction,
+        path: PathBuf,
+        is_dir: bool,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        // New entries go into the folder row itself, or next to a file.
+        let dir = if is_dir {
+            path.clone()
+        } else {
+            path.parent()
+                .map_or_else(|| path.clone(), std::path::Path::to_path_buf)
+        };
+        let result = match action {
+            FileAction::Open => {
+                cx.emit(SidebarEvent::Open(path));
+                Ok(())
+            }
+            FileAction::OpenInNewWindow => {
+                cx.emit(SidebarEvent::OpenInNewWindow(path));
+                Ok(())
+            }
+            FileAction::Undo => self.workspace.update(cx, |w, cx| w.undo(cx)),
+            FileAction::NewFile => {
+                self.workspace
+                    .update(cx, |w, cx| w.new_file(&dir, cx))
+                    .map(|created| {
+                        cx.emit(SidebarEvent::Open(created.clone()));
+                        self.start_rename(created, window, cx);
+                    })
+            }
+            FileAction::NewFolder => self
+                .workspace
+                .update(cx, |w, cx| w.new_folder(&dir, cx))
+                .map(|created| self.start_rename(created, window, cx)),
+            FileAction::Search => {
+                window.dispatch_action(Box::new(Run("view.search")), cx);
+                Ok(())
+            }
+            FileAction::Rename => {
+                self.start_rename(path, window, cx);
+                Ok(())
+            }
+            FileAction::Duplicate => self
+                .workspace
+                .update(cx, |w, cx| w.duplicate(&path, cx))
+                .map(|_| ()),
+            FileAction::Delete => self.workspace.update(cx, |w, cx| w.trash(&path, cx)),
+            FileAction::Properties => {
+                show_properties(&path, window, cx);
+                Ok(())
+            }
+            FileAction::CopyPath => {
+                cx.write_to_clipboard(ClipboardItem::new_string(path.display().to_string()));
+                Ok(())
+            }
+            FileAction::OpenLocation => {
+                cx.reveal_path(&path);
+                Ok(())
+            }
+            FileAction::ExpandAll | FileAction::CollapseAll => {
+                let expand = action == FileAction::ExpandAll;
+                self.workspace
+                    .update(cx, |w, cx| w.set_all_expanded(expand, cx));
+                Ok(())
+            }
+        };
+        if let Err(err) = result {
+            let msg = t!("error.file_op_failed").to_string();
+            let detail = format!("{err} ({})", err.code());
+            let ok = t!("dialog.ok").to_string();
+            drop(window.prompt(
+                PromptLevel::Warning,
+                &msg,
+                Some(&detail),
+                &[ok.as_str()],
+                cx,
+            ));
+        }
+    }
+
+    /// Shows the inline rename input on `path`'s row.
+    fn start_rename(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let input = cx.new(|cx| {
+            let mut state = InputState::new(window, cx);
+            state.set_value(name.clone(), window, cx);
+            // Select the stem so typing replaces the name, not the extension.
+            let stem = std::path::Path::new(&name)
+                .file_stem()
+                .map_or(name.len(), |s| s.len());
+            state.set_selected_range(0..stem, cx);
+            state
+        });
+        let sub = cx.subscribe_in(
+            &input,
+            window,
+            |this, _, ev: &InputEvent, window, cx| match ev {
+                InputEvent::PressEnter { .. } => this.commit_rename(window, cx),
+                InputEvent::Blur => {
+                    this.renaming = None;
+                    cx.notify();
+                }
+                InputEvent::Change => {
+                    if let Some(r) = &mut this.renaming {
+                        r.error = None;
+                    }
+                    cx.notify();
+                }
+                InputEvent::Focus => {}
+            },
+        );
+        input.read(cx).focus_handle(cx).focus(window, cx);
+        self.renaming = Some(Renaming {
+            path,
+            input,
+            error: None,
+            _subscription: sub,
+        });
+        cx.notify();
+    }
+
+    fn commit_rename(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) {
+        let Some(r) = &self.renaming else {
+            return;
+        };
+        let from = r.path.clone();
+        let name = r.input.read(cx).value().to_string();
+        let current = from
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if name == current {
+            self.renaming = None;
+            cx.notify();
+            return;
+        }
+        match self
+            .workspace
+            .update(cx, |w, cx| w.rename(&from, &name, cx))
+        {
+            Ok(to) => {
+                self.renaming = None;
+                cx.emit(SidebarEvent::Renamed(from, to));
+            }
+            Err(err) => {
+                if let Some(r) = &mut self.renaming {
+                    r.error = Some(err.to_string());
+                }
+            }
+        }
         cx.notify();
     }
 
@@ -195,6 +389,13 @@ impl Sidebar {
         }
         let current = self.editor.read(cx).document().path().cloned();
         let rows = self.rows.clone();
+        let renaming = self
+            .renaming
+            .as_ref()
+            .map(|r| (r.path.clone(), r.input.clone(), r.error.clone()));
+        let can_undo = self.workspace.read(cx).can_undo();
+        let weak = cx.entity().downgrade();
+        let danger = cx.theme().danger;
         let selected_bg = cx.theme().accent;
         let marker = cx.theme().primary;
         let muted = cx.theme().muted_foreground;
@@ -218,6 +419,20 @@ impl Sidebar {
                             _ => IconName::File,
                         };
                         let path = row.path.clone();
+                        let name: AnyElement = match &renaming {
+                            Some((p, input, error)) if *p == row.path => {
+                                let mut field = Input::new(input).xsmall();
+                                if let Some(e) = error {
+                                    field = field.suffix(
+                                        div().text_xs().text_color(danger).child(e.clone()),
+                                    );
+                                }
+                                div().flex_1().child(field).into_any_element()
+                            }
+                            _ => div().truncate().child(row.name).into_any_element(),
+                        };
+                        let menu_path = row.path.clone();
+                        let menu_weak = weak.clone();
                         h_flex()
                             .id(("tree-row", ix))
                             .h(px(26.))
@@ -241,7 +456,7 @@ impl Sidebar {
                                     .children(arrow.map(|a| Icon::new(a).xsmall())),
                             )
                             .child(Icon::new(icon).small().text_color(muted))
-                            .child(div().truncate().child(row.name))
+                            .child(name)
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 if is_dir {
                                     let p = path.clone();
@@ -250,6 +465,9 @@ impl Sidebar {
                                     cx.emit(SidebarEvent::Open(path.clone()));
                                 }
                             }))
+                            .context_menu(move |menu, _, _| {
+                                file_menu(menu, &menu_weak, &menu_path, is_dir, can_undo)
+                            })
                     })
                     .collect()
             }),
@@ -360,4 +578,78 @@ impl Render for Sidebar {
         }
         column
     }
+}
+
+fn file_menu(
+    menu: PopupMenu,
+    sidebar: &WeakEntity<Sidebar>,
+    path: &std::path::Path,
+    is_dir: bool,
+    can_undo: bool,
+) -> PopupMenu {
+    let item = |label: &str, action: FileAction| {
+        let sidebar = sidebar.clone();
+        let path = path.to_path_buf();
+        PopupMenuItem::new(label.to_owned()).on_click(move |_, window, cx| {
+            let path = path.clone();
+            sidebar
+                .update(cx, |s, cx| s.file_action(action, path, is_dir, window, cx))
+                .ok();
+        })
+    };
+    let mut menu = menu;
+    if !is_dir {
+        menu = menu
+            .item(item(&t!("file.menu.open"), FileAction::Open))
+            .item(item(
+                &t!("file.menu.open_new_window"),
+                FileAction::OpenInNewWindow,
+            ));
+    }
+    menu.item(item(&t!("file.menu.undo"), FileAction::Undo).disabled(!can_undo))
+        .separator()
+        .item(item(&t!("file.menu.new_file"), FileAction::NewFile))
+        .item(item(&t!("file.menu.new_folder"), FileAction::NewFolder))
+        .item(item(&t!("sidebar.search"), FileAction::Search))
+        .separator()
+        .item(item(&t!("file.menu.rename"), FileAction::Rename))
+        .item(item(&t!("file.menu.duplicate"), FileAction::Duplicate))
+        .item(item(&t!("file.menu.delete"), FileAction::Delete))
+        .separator()
+        .item(item(&t!("file.menu.properties"), FileAction::Properties))
+        .item(item(&t!("file.menu.copy_path"), FileAction::CopyPath))
+        .item(item(
+            &t!("file.menu.open_location"),
+            FileAction::OpenLocation,
+        ))
+        .separator()
+        .item(item(&t!("file.menu.expand_all"), FileAction::ExpandAll))
+        .item(item(&t!("file.menu.collapse_all"), FileAction::CollapseAll))
+}
+
+/// Properties: path, size and modification time.
+fn show_properties(path: &std::path::Path, window: &mut Window, cx: &mut App) {
+    let meta = std::fs::metadata(path).ok();
+    let size = meta.as_ref().map_or(0, std::fs::Metadata::len);
+    let modified = meta
+        .and_then(|m| m.modified().ok())
+        .map(|t| {
+            chrono::DateTime::<chrono::Local>::from(t)
+                .format("%Y-%m-%d %H:%M")
+                .to_string()
+        })
+        .unwrap_or_default();
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let detail = t!(
+        "file.properties_detail",
+        path = path.display().to_string(),
+        size = size,
+        modified = modified
+    )
+    .to_string();
+    let ok = t!("dialog.ok").to_string();
+    drop(window.prompt(PromptLevel::Info, &name, Some(&detail), &[ok.as_str()], cx));
 }

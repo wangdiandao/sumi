@@ -20,3 +20,4 @@ See [versioning and releases](docs/release.md) for the version policy, the versi
 - Sidebar with the workspace file tree and the document outline (View > Toggle Sidebar, Outline, File Tree); File > Open Folder, and folders passed on the command line open as the workspace.
 - Quick Open (Primary+P): find files of the workspace and recent files by name.
 - Workspace search (Primary+Shift+F): search the Markdown files of the open folder, with match case, whole word and regular expressions; results are grouped by file and open at the match.
+- File tree context menu: Open, Open in New Window, New File, New Folder, Rename (inline), Duplicate, Delete to the recycle bin, Undo Last File Operation, Properties, Copy File Path, Open File Location, Expand All and Collapse All.
