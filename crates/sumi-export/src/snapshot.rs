@@ -378,6 +378,14 @@ impl FsResourceLoader {
             };
             return Some(PathBuf::from(rest));
         }
+        // With a root URL, `/x` is relative to that root on every platform
+        // (on Unix it would otherwise be an absolute path).
+        if let Some(root) = &self.root
+            && (decoded.starts_with('/') || decoded.starts_with('\\'))
+            && !decoded.starts_with("//")
+        {
+            return Some(root.join(decoded.trim_start_matches(['/', '\\'])));
+        }
         let p = PathBuf::from(&decoded);
         if p.is_absolute() {
             return Some(p);
