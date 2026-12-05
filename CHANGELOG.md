@@ -13,7 +13,6 @@ See [versioning and releases](docs/release.md) for the version policy, the versi
 - New, Open, Save and Save As, with an unsaved-changes prompt on close and an Open Recent list.
 - Single instance: launching Sumi again forwards the files to the running instance.
 - Clean and Midnight themes, remembered across launches.
-- Paper, Folio and Journal themes.
 - Simplified Chinese and English UI, following the system language by default.
 - Draft backups of unsaved work, optional autosave (Preferences, off by default), and recovery of unsaved documents after an abnormal exit; "Don't Save" keeps the draft.
 - Files changed by other programs reload automatically when there is nothing unsaved, or after confirmation; File > Reload from Disk. Both can be undone.
@@ -22,3 +21,5 @@ See [versioning and releases](docs/release.md) for the version policy, the versi
 - Workspace search (Primary+Shift+F): search the Markdown files of the open folder, with match case, whole word and regular expressions; results are grouped by file and open at the match.
 - File tree context menu: Open, Open in New Window, New File, New Folder, Rename (inline), Duplicate, Delete to the recycle bin, Undo Last File Operation, Properties, Copy File Path, Open File Location, Expand All and Collapse All.
 - Open and save TextBundle and TextPack documents: the container opens as one document, attachments that the text no longer references are backed up and removed on save, and Save As can create either container.
+- Articles view (Primary+Shift+2): the workspace files as a flat list with excerpts and modified times; toggle and New File in the sidebar bottom bar.
+- Paper, Folio and Journal themes.
