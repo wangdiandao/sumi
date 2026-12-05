@@ -245,7 +245,7 @@ Raw HTML text is document content; the preview is a derived result. Simple inlin
 
 ### 5.2 Allowed tags and attributes
 
-Allowed tag set: p, div, span, br, hr, h1–h6, blockquote, pre, code, em, strong, del, s, u, sup, sub, mark, kbd, samp, small, ul, ol, li, dl, dt, dd, table, thead, tbody, tfoot, tr, th, td, caption, figure, figcaption, a, img, audio, video, source, track, details, summary, iframe.
+Allowed tag set: p, div, span, br, hr, h1–h6, blockquote, pre, code, em, strong, b, i, del, s, u, sup, sub, mark, kbd, samp, small, ul, ol, li, dl, dt, dd, table, thead, tbody, tfoot, tr, th, td, caption, figure, figcaption, a, img, audio, video, source, track, details, summary, iframe.
 
 Allowed global attributes: class, id, title, lang, dir, role, style, and ARIA attributes. Media allow src, alt, width, height, controls, poster; links allow href/title; tables allow colspan/rowspan for display inside HTML blocks. Relative paths of media and `<track>` are resolved against the document directory.
 

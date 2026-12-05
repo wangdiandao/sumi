@@ -5,6 +5,7 @@
 
 use crate::model::{Composition, LeafKind, VBlock, ViewModel};
 use crate::render::{MarkColors, Rendered, render_model};
+use crate::search::{SearchCorpus, SearchScope};
 use gpui_kit::base::text::TextViewStyle;
 use gpui_kit::base::text::editor_host::{
     BlockNode, FlowPosition, LeafGeometry, RenderContext, collect_leaf_geometry,
@@ -185,6 +186,8 @@ pub struct EditorStyle {
     pub muted: Hsla,
     /// Highlight background.
     pub highlight: Hsla,
+    /// Background of document find matches.
+    pub find_match: Hsla,
 }
 
 impl std::fmt::Debug for EditorStyle {
@@ -207,6 +210,7 @@ impl EditorStyle {
             selection: text.selection(),
             muted: text.muted_foreground(),
             highlight: hsla(0.14, 0.95, 0.55, 0.35),
+            find_match: hsla(0.08, 0.95, 0.55, 0.35),
             font_size: px(16.),
             font_family: None,
             short_rules: [false; 6],
@@ -297,6 +301,8 @@ pub struct Editor {
     drag_anchor: Option<usize>,
     /// The platform input system is being asked to finish its composition.
     ending_composition: bool,
+    /// Document find matches to highlight (sorted document ranges).
+    find_ranges: Rc<Vec<Range<usize>>>,
 }
 
 impl std::fmt::Debug for Editor {
@@ -343,6 +349,7 @@ impl Editor {
             style,
             drag_anchor: None,
             ending_composition: false,
+            find_ranges: Rc::default(),
         }
     }
 
@@ -499,6 +506,114 @@ impl Editor {
         }
         self.cache = None;
         self.edited(cx);
+    }
+
+    // ----- document find (docs/design/workspace.md#document-find) ----------
+
+    /// Snapshot for a find query in the current surface's scope: visible
+    /// text in Live Preview, markup text in Source Code Mode.
+    #[must_use]
+    pub fn search_corpus(&self) -> SearchCorpus {
+        let scope = match self.mode {
+            Mode::Live => SearchScope::Visible,
+            Mode::Source => SearchScope::Markup,
+        };
+        SearchCorpus::new(&self.doc, scope)
+    }
+
+    /// Highlights find matches (sorted, non-overlapping document ranges);
+    /// an empty list clears them.
+    pub fn set_find_highlights(
+        &mut self,
+        ranges: Rc<Vec<Range<usize>>>,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.find_ranges = ranges;
+        cx.notify();
+    }
+
+    /// The current selection.
+    #[must_use]
+    pub fn selection(&self) -> Selection {
+        self.doc.selection()
+    }
+
+    /// Selects a document range and scrolls it into view, in either surface.
+    pub fn select(&mut self, sel: Selection, cx: &mut Context<'_, Self>) {
+        if let Some((state, _)) = &self.source {
+            let text = self.doc.indexed();
+            let a = text.to_byte(sel.anchor.min(self.doc.len()));
+            let f = text.to_byte(sel.focus.min(self.doc.len()));
+            state.update(cx, |s, cx| {
+                s.set_selected_range_with_direction(a.min(f)..a.max(f), f < a, cx);
+            });
+            self.doc.set_selection(sel);
+            return;
+        }
+        self.end_composition(cx);
+        self.set_selection(sel, cx);
+    }
+
+    /// Replaces document ranges as one undoable step (find Replace / Replace
+    /// All). Ranges are document scalar ranges of the current revision;
+    /// returns `false` when nothing was applied.
+    pub fn replace_ranges(
+        &mut self,
+        edits: Vec<TextEdit>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
+        let Some(span_start) = edits.iter().map(|e| e.range.start).min() else {
+            return false;
+        };
+        let span_end = edits
+            .iter()
+            .map(|e| e.range.end)
+            .max()
+            .unwrap_or(span_start);
+        if let Some(state) = self.source.as_ref().map(|(s, _)| s.clone()) {
+            // Through the code editor, so its own undo history has the step.
+            let chars: Vec<char> = self.doc.text().chars().collect();
+            let mut sorted = edits;
+            sorted.sort_by_key(|e| e.range.start);
+            let mut out = String::new();
+            let mut at = span_start;
+            for e in &sorted {
+                out.extend(&chars[at..e.range.start]);
+                out.push_str(&e.text);
+                at = e.range.end;
+            }
+            out.extend(&chars[at..span_end]);
+            let text = self.doc.indexed();
+            let (a, b) = (text.to_byte(span_start), text.to_byte(span_end));
+            state.update(cx, |s, cx| {
+                s.set_selected_range(a..b, cx);
+                s.replace(out, window, cx);
+            });
+            self.sync_from_source(cx);
+            return true;
+        }
+        self.end_composition(cx);
+        // Caret after the last replacement, in post-edit coordinates.
+        let mut sorted: Vec<&TextEdit> = edits.iter().collect();
+        sorted.sort_by_key(|e| e.range.start);
+        let delta = |e: &TextEdit| e.text.chars().count() as isize - e.range.len() as isize;
+        let caret = sorted.last().map_or(span_start, |last| {
+            let before: isize = sorted[..sorted.len() - 1].iter().map(|e| delta(e)).sum();
+            last.range
+                .start
+                .saturating_add_signed(before)
+                .saturating_add(last.text.chars().count())
+        });
+        let req = EditRequest {
+            base_revision: self.doc.revision(),
+            selection_after: Selection::caret(caret),
+            edits,
+            origin: Origin::Command,
+            merge: None,
+            replaces_document: false,
+        };
+        self.apply(req, cx).is_ok()
     }
 
     fn after(&mut self, outcome: &Outcome, cx: &mut Context<'_, Self>) {
@@ -1051,6 +1166,12 @@ impl Render for Editor {
                 .entry(key)
                 .or_default()
                 .push((range, self.style.selection));
+        }
+        for (key, range) in model.ranges_in_leaves(&self.find_ranges) {
+            decorations
+                .entry(key)
+                .or_default()
+                .push((range, self.style.find_match));
         }
         let focused = self.focus.is_focused(window);
         let caret = (focused && self.caret_visible && sel.anchor == sel.focus)

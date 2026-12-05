@@ -127,6 +127,23 @@ impl LeafProjection {
             .map_or(self.doc_range.end, |p| p.doc.end)
     }
 
+    /// Like [`Self::to_doc`], but a position at the end of visible content
+    /// stays before the collapsed markup that follows it, so a range ending
+    /// there excludes the hidden closing delimiter (find matches, replace).
+    #[must_use]
+    pub fn to_doc_end(&self, display: usize) -> usize {
+        for p in &self.pieces {
+            if !p.display.is_empty() && p.display.start < display && display <= p.display.end {
+                return if display == p.display.end {
+                    p.doc.end
+                } else {
+                    self.to_doc(display)
+                };
+            }
+        }
+        self.to_doc(display)
+    }
+
     /// Display byte ranges covering a document selection range.
     #[must_use]
     pub fn display_range(&self, doc: Range<usize>) -> Range<usize> {

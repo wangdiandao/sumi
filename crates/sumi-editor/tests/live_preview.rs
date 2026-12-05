@@ -103,3 +103,61 @@ fn source_mode_round_trip(cx: &mut TestAppContext) {
         assert_eq!(doc.history().undo_len(), 1, "one full-text change");
     });
 }
+
+/// Find over the visible text, then Replace All through `replace_ranges`
+/// (`docs/design/workspace.md#replace`): one undoable step.
+fn replace_all(editor: &Entity<Editor>, vcx: &mut VisualTestContext, pattern: &str, with: &str) {
+    vcx.update(|window, cx| {
+        let corpus = editor.read(cx).search_corpus();
+        let q = sumi_document::find::FindQuery {
+            pattern: pattern.to_owned(),
+            ..Default::default()
+        };
+        let reps = sumi_document::find::replacements_in(corpus.text(), &q, with).unwrap();
+        let ranges: Vec<_> = reps.iter().map(|(r, _)| r.clone()).collect();
+        let edits = corpus
+            .to_doc(&ranges)
+            .into_iter()
+            .zip(reps)
+            .map(|(r, (_, t))| sumi_document::TextEdit::new(r, t))
+            .collect();
+        editor.update(cx, |e, cx| assert!(e.replace_ranges(edits, window, cx)));
+    });
+    vcx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn replace_all_in_live_preview_is_one_undo_step(cx: &mut TestAppContext) {
+    let (editor, vcx) = open(cx, "a **bold** b bold\n\n```\nbold\n```\n");
+    replace_all(&editor, vcx, "bold", "X");
+    assert_eq!(text(&editor, vcx), "a **X** b X\n\n```\nX\n```\n");
+    vcx.update(|window, cx| editor.update(cx, |e, cx| e.undo(window, cx)));
+    vcx.run_until_parked();
+    assert_eq!(text(&editor, vcx), "a **bold** b bold\n\n```\nbold\n```\n");
+}
+
+#[gpui_kit::test]
+fn replace_all_in_source_mode_goes_through_the_code_editor(cx: &mut TestAppContext) {
+    let (editor, vcx) = open(cx, "a **b** c **b**\n");
+    vcx.update(|window, cx| editor.update(cx, |e, cx| e.set_mode(Mode::Source, window, cx)));
+    vcx.run_until_parked();
+    // Markup scope: the delimiters are searchable.
+    replace_all(&editor, vcx, "**", "_");
+    assert_eq!(text(&editor, vcx), "a _b_ c _b_\n");
+    vcx.update(|window, cx| editor.update(cx, |e, cx| e.set_mode(Mode::Live, window, cx)));
+    vcx.run_until_parked();
+    assert_eq!(text(&editor, vcx), "a _b_ c _b_\n");
+}
+
+#[gpui_kit::test]
+fn select_reveals_a_match(cx: &mut TestAppContext) {
+    let (editor, vcx) = open(cx, "one\n\ntwo three\n");
+    vcx.update(|_, cx| {
+        editor.update(cx, |e, cx| {
+            e.select(sumi_document::Selection::range(9, 14), cx)
+        });
+    });
+    vcx.run_until_parked();
+    let sel = vcx.update(|_, cx| editor.read(cx).selection());
+    assert_eq!((sel.start(), sel.end()), (9, 14));
+}
