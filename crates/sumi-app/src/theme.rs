@@ -3,8 +3,10 @@
 
 use gpui_kit::component::theme::{Theme as UiTheme, ThemeConfig, ThemeMode};
 use gpui_kit::{App, FontWeight, HighlightStyle, Hsla, StyleRefinement, Window, px, rems, rgba};
+use rust_i18n::t;
 use std::rc::Rc;
-use sumi_editor::EditorStyle;
+use sumi_editor::{EditorLabels, EditorStyle};
+use sumi_render::diagram::DiagramOptions;
 use sumi_theme::{Color, Theme};
 
 /// Converts a theme color.
@@ -87,5 +89,15 @@ pub fn editor_style(theme: &Theme, window_width: f32, cx: &App) -> EditorStyle {
     style.muted = hsla(c.markup_foreground);
     style.font_size = px(theme.body_font_size(None));
     style.max_width = Some(px(theme.body_max_width(window_width)));
+    style.diagram = DiagramOptions::from_theme(theme);
+    style.labels = EditorLabels {
+        not_updated: t!("preview.not_updated").to_string().into(),
+        rendering: t!("preview.rendering").to_string().into(),
+        open_externally: t!("preview.open_externally").to_string().into(),
+        iframe: t!("preview.embed.iframe").to_string().into(),
+        video: t!("preview.embed.video").to_string().into(),
+        audio: t!("preview.embed.audio").to_string().into(),
+        line_column: t!("preview.line_column").to_string().into(),
+    };
     style
 }

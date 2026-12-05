@@ -7,11 +7,43 @@
 //! Collapsed tokens hide their delimiters and show styled content; expanded
 //! tokens show their markup dimmed. Atomic tokens (entities, Emoji, images,
 //! footnote references) collapse to a replacement string whose inside is not
-//! addressable. The projection is pure data, so it is tested headlessly.
+//! addressable. With objects enabled, collapsed images and inline math become
+//! one `U+FFFC` object each (drawn by the derived renderers,
+//! `docs/design/rendering.md`), and inline HTML tags collapse to the
+//! formatting they apply (`docs/design/rendering.md#safe-preview-model`).
+//! The projection is pure data, so it is tested headlessly.
 
+use crate::html_inline::{HtmlTag, classify_tag};
 use std::ops::Range;
 use sumi_syntax::{InlineKind, InlineToken};
 use sumi_text::IndexedText;
+
+/// The display text of one inline object (images, inline math): the object
+/// replacement character the text host lays out as one atom.
+pub const OBJECT: &str = "\u{fffc}";
+
+/// An inline object drawn in place of collapsed markup.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InlineObject {
+    /// Inline math; the TeX without delimiters.
+    Math {
+        /// TeX source.
+        tex: String,
+    },
+    /// An image (Markdown `![]()` or HTML `<img>`).
+    Image {
+        /// Destination as written.
+        src: String,
+        /// Alternative text.
+        alt: String,
+        /// Title.
+        title: Option<String>,
+        /// Width in CSS pixels, when given.
+        width: Option<u32>,
+        /// Height in CSS pixels, when given.
+        height: Option<u32>,
+    },
+}
 
 /// Visual attributes of a displayed piece.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -35,6 +67,8 @@ pub struct Style {
     pub sup: bool,
     /// Subscript.
     pub sub: bool,
+    /// Foreground color from inline HTML styles (`0xRRGGBBAA`).
+    pub color: Option<u32>,
 }
 
 /// One contiguous run of the displayed text.
@@ -52,6 +86,8 @@ pub struct Piece {
     pub style: Style,
     /// Link destination when the piece is link text.
     pub link: Option<String>,
+    /// The object drawn for this piece (its display text is [`OBJECT`]).
+    pub object: Option<InlineObject>,
 }
 
 /// The displayed form of one text leaf.
@@ -153,13 +189,15 @@ impl LeafProjection {
 
 /// Builds the projection of a leaf whose content lines are `lines` (scalar
 /// ranges, container prefixes excluded) and whose inline tokens are `tokens`.
-/// `expanded` decides per token whether its markup is shown.
+/// `expanded` decides per token whether its markup is shown; `objects` turns
+/// collapsed images and inline math into [`InlineObject`]s.
 #[must_use]
 pub fn project(
     text: &IndexedText,
     lines: &[Range<usize>],
     tokens: &[InlineToken],
     expanded: &dyn Fn(&InlineToken) -> bool,
+    objects: bool,
 ) -> LeafProjection {
     let start = lines.first().map_or(0, |l| l.start);
     let end = lines.last().map_or(start, |l| l.end);
@@ -171,6 +209,7 @@ pub fn project(
             ..LeafProjection::default()
         },
         expanded,
+        objects,
     };
     b.walk(tokens, start..end, Style::default(), None);
     b.out
@@ -193,6 +232,7 @@ struct Builder<'a> {
     lines: &'a [Range<usize>],
     out: LeafProjection,
     expanded: &'a dyn Fn(&InlineToken) -> bool,
+    objects: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -218,6 +258,20 @@ impl Builder<'_> {
             linear,
             style,
             link: link.map(str::to_owned),
+            object: None,
+        });
+    }
+
+    fn object(&mut self, doc: Range<usize>, style: Style, object: InlineObject) {
+        let start = self.out.text.len();
+        self.out.text.push_str(OBJECT);
+        self.out.pieces.push(Piece {
+            display: start..self.out.text.len(),
+            doc,
+            linear: false,
+            style,
+            link: None,
+            object: Some(object),
         });
     }
 
@@ -268,15 +322,48 @@ impl Builder<'_> {
         link: Option<&str>,
     ) {
         let mut pos = range.start;
+        // Formatting opened by inline HTML tags among these siblings.
+        let mut stack: Vec<(String, Style, Option<String>)> = Vec::new();
         for t in tokens {
+            let (st, lk) = stack
+                .last()
+                .map_or((style, link), |(_, s, l)| (*s, l.as_deref()));
             if t.raw.start > pos {
-                self.source(pos..t.raw.start, Mode::Visible, style, link);
+                self.source(pos..t.raw.start, Mode::Visible, st, lk);
             }
-            self.token(t, style, link);
+            if t.kind == InlineKind::InlineHtml {
+                let raw = self.text.slice(t.raw.clone()).to_owned();
+                let ex = (self.expanded)(t);
+                match classify_tag(&raw) {
+                    HtmlTag::Open { name, format } => {
+                        self.delimiters(t.raw.clone(), ex, st);
+                        let (s, l) = format.apply(st, lk);
+                        stack.push((name, s, l));
+                    }
+                    HtmlTag::Close { name } => {
+                        self.delimiters(t.raw.clone(), ex, st);
+                        if let Some(i) = stack.iter().rposition(|(n, _, _)| *n == name) {
+                            stack.truncate(i);
+                        }
+                    }
+                    HtmlTag::Break if !ex => {
+                        self.push(t.raw.clone(), "\n", false, st, None);
+                    }
+                    HtmlTag::Image(img) if !ex && self.objects => {
+                        self.object(t.raw.clone(), st, img);
+                    }
+                    _ => self.token(t, st, lk),
+                }
+            } else {
+                self.token(t, st, lk);
+            }
             pos = pos.max(t.raw.end);
         }
+        let (st, lk) = stack
+            .last()
+            .map_or((style, link), |(_, s, l)| (*s, l.as_deref()));
         if pos < range.end {
-            self.source(pos..range.end, Mode::Visible, style, link);
+            self.source(pos..range.end, Mode::Visible, st, lk);
         }
     }
 
@@ -332,6 +419,32 @@ impl Builder<'_> {
                     let sup = Style { sup: true, ..style };
                     self.atom(t.raw.clone(), label, sup, None);
                 }
+            }
+            InlineKind::Image {
+                dest, title, attrs, ..
+            } if !ex && self.objects => {
+                let alt = self.text.slice(t.content.clone()).to_owned();
+                let attr = |name: &str| {
+                    attrs
+                        .as_ref()
+                        .and_then(|a| attr_px(self.text.slice(a.clone()), name))
+                };
+                let (width, height) = (attr("width"), attr("height"));
+                self.object(
+                    t.raw.clone(),
+                    style,
+                    InlineObject::Image {
+                        src: dest.clone(),
+                        alt,
+                        title: (!title.is_empty()).then(|| title.clone()),
+                        width,
+                        height,
+                    },
+                );
+            }
+            InlineKind::InlineMath { .. } if !ex && self.objects => {
+                let tex = self.text.slice(t.content.clone()).to_owned();
+                self.object(t.raw.clone(), style, InlineObject::Math { tex });
             }
             InlineKind::Image { dest, .. } => {
                 if ex {
@@ -399,6 +512,20 @@ impl Builder<'_> {
     }
 }
 
+/// A pixel length from an image attribute block such as `{width=120}`
+/// (`px` suffix allowed; percentages are not pixel lengths).
+fn attr_px(block: &str, name: &str) -> Option<u32> {
+    let inner = block.trim().trim_start_matches('{').trim_end_matches('}');
+    inner.split_whitespace().find_map(|kv| {
+        let (k, v) = kv.split_once('=')?;
+        if k.trim() != name {
+            return None;
+        }
+        let v = v.trim().trim_matches(['"', '\'']);
+        v.strip_suffix("px").unwrap_or(v).parse().ok()
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -418,7 +545,65 @@ mod tests {
         let tokens = block_inlines(&tree, idx, src, &index, &opts);
         let text = IndexedText::new(src);
         let expanded = move |t: &InlineToken| sel.is_some_and(|(a, b)| touches(t, a, b));
-        project(&text, &tree.block(idx).lines, &tokens, &expanded)
+        project(&text, &tree.block(idx).lines, &tokens, &expanded, false)
+    }
+
+    fn objects(src: &str, sel: Option<(usize, usize)>) -> LeafProjection {
+        let opts = ParseOptions {
+            inline_math: true,
+            ..ParseOptions::default()
+        };
+        let tree = SyntaxTree::parse(src, &opts, &mut IdAllocator::new(), 0);
+        let idx = tree
+            .blocks()
+            .iter()
+            .position(|b| !b.lines.is_empty())
+            .expect("leaf");
+        let index = ScalarIndex::new(src);
+        let tokens = block_inlines(&tree, idx, src, &index, &opts);
+        let text = IndexedText::new(src);
+        let expanded = move |t: &InlineToken| sel.is_some_and(|(a, b)| touches(t, a, b));
+        project(&text, &tree.block(idx).lines, &tokens, &expanded, true)
+    }
+
+    #[test]
+    fn collapsed_math_and_images_are_objects() {
+        let p = objects("a $x^2$ b ![cat](c.png){width=40}", None);
+        assert_eq!(p.text, format!("a {OBJECT} b {OBJECT}"));
+        let objs: Vec<_> = p.pieces.iter().filter_map(|x| x.object.clone()).collect();
+        assert_eq!(objs[0], InlineObject::Math { tex: "x^2".into() });
+        assert!(matches!(
+            &objs[1],
+            InlineObject::Image { src, alt, width: Some(40), .. } if src == "c.png" && alt == "cat"
+        ));
+        // The object is one atom: positions inside snap to its edges.
+        assert_eq!(p.to_display(4), 2);
+        assert_eq!(p.to_doc(2), 2);
+        assert_eq!(p.to_doc(2 + OBJECT.len()), 7);
+        // The caret inside the formula expands its TeX.
+        let p = objects("a $x^2$ b", Some((4, 4)));
+        assert_eq!(p.text, "a $x^2$ b");
+    }
+
+    #[test]
+    fn inline_html_tags_collapse_to_formatting() {
+        let p = leaf(
+            "a <b>bold</b> <span style=\"color:#ff0000\">red</span>",
+            None,
+        );
+        assert_eq!(p.text, "a bold red");
+        assert!(p.pieces.iter().any(|x| x.style.bold && x.display == (2..6)));
+        assert!(
+            p.pieces
+                .iter()
+                .any(|x| x.style.color == Some(0xff00_00ff) && &p.text[x.display.clone()] == "red")
+        );
+        // Forbidden tags stay visible.
+        let p = leaf("x <script>y</script>", None);
+        assert!(p.text.contains("<script>"), "{:?}", p.text);
+        // The caret on a tag shows it.
+        let p = leaf("a <b>bold</b>", Some((3, 3)));
+        assert_eq!(p.text, "a <b>bold", "only the tag holding the caret shows");
     }
 
     #[test]

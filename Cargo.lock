@@ -7665,6 +7665,7 @@ dependencies = [
  "sumi-editor",
  "sumi-host",
  "sumi-persist",
+ "sumi-render",
  "sumi-syntax",
  "sumi-text",
  "sumi-theme",
@@ -7703,9 +7704,12 @@ version = "0.0.1"
 dependencies = [
  "gpui-kit",
  "pretty_assertions",
+ "sumi-config",
  "sumi-document",
+ "sumi-render",
  "sumi-syntax",
  "sumi-text",
+ "ureq",
 ]
 
 [[package]]
