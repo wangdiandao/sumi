@@ -214,6 +214,20 @@ pub fn handle_launch(req: &LaunchRequest, cx: &mut App) {
     for p in files {
         open_path(p, None, cx);
     }
+    if folders.is_empty() && cx.windows().is_empty() {
+        // Every file went to its system application: nothing is left to
+        // show, so a launch that opened no window ends once the hand-off
+        // has had time to start.
+        cx.spawn(async move |cx| {
+            cx.background_executor().timer(Duration::from_secs(3)).await;
+            cx.update(|cx| {
+                if cx.windows().is_empty() {
+                    cx.quit();
+                }
+            });
+        })
+        .detach();
+    }
     // Each folder opens as the workspace of a new window.
     for dir in folders {
         open_untitled(cx);
@@ -299,6 +313,10 @@ pub fn open_in_window(path: &Path, window: AnyWindowHandle, cx: &mut App) {
 /// "Open in New Window": a second window on a file that may already be
 /// open; the windows then synchronize (`docs/design/workspace.md#window-model`).
 pub fn open_in_new_window(path: &Path, cx: &mut App) {
+    if crate::features::file_preview::is_preview_path(path, cx) {
+        open_path(path, None, cx);
+        return;
+    }
     let result = cx.update_global::<AppState, _>(|s, _| {
         let id = s.next_document_id();
         let opts = LoadOptions::from_prefs(&s.prefs);
@@ -312,45 +330,28 @@ pub fn open_in_new_window(path: &Path, cx: &mut App) {
 }
 
 fn open_path_with(path: &Path, prefer: Option<AnyWindowHandle>, replace: bool, cx: &mut App) {
+    // Non-Markdown files never replace a document
+    // (`docs/design/interface.md#non-markdown-file-preview`).
+    if crate::features::file_preview::is_preview_path(path, cx) {
+        if let Err(err) = crate::features::file_preview::open(path, cx) {
+            report_open_failure(path, &err.to_string(), prefer, cx);
+        }
+        return;
+    }
     if let Some(handle) = window_with_path(path, cx) {
         let _ = handle.update(cx, |_, window, _| window.activate_window());
         return;
     }
-    let (result, ok_label) = cx.update_global::<AppState, _>(|s, _| {
+    let result = cx.update_global::<AppState, _>(|s, _| {
         let id = s.next_document_id();
         let opts = LoadOptions::from_prefs(&s.prefs);
         let settings = crate::settings::edit_settings(&s.prefs);
-        (
-            s.persistence.open(id, path, &opts, settings),
-            t!("dialog.ok").to_string(),
-        )
+        s.persistence.open(id, path, &opts, settings)
     });
     let session = match result {
         Ok((session, _warnings)) => session,
         Err(err) => {
-            let name = path.file_name().map_or_else(
-                || path.display().to_string(),
-                |n| n.to_string_lossy().into_owned(),
-            );
-            let msg = t!("error.open_failed", name = name).to_string();
-            let detail = format!("{err} ({})", err.code());
-            let target = prefer.or_else(|| cx.windows().first().copied());
-            if let Some(w) = target {
-                let _ = w.update(cx, |_, window, cx| {
-                    drop(window.prompt(
-                        PromptLevel::Critical,
-                        &msg,
-                        Some(&detail),
-                        &[ok_label.as_str()],
-                        cx,
-                    ));
-                });
-            }
-            cx.update_global::<AppState, _>(|s, _| {
-                s.recent.remove(sumi_workspace::RecentKind::File, path);
-                s.save_recent();
-            });
-            refresh_menus(cx);
+            report_open_failure(path, &format!("{err} ({})", err.code()), prefer, cx);
             return;
         }
     };
@@ -373,6 +374,34 @@ fn open_path_with(path: &Path, prefer: Option<AnyWindowHandle>, replace: bool, c
         }
         None => open_window(session, cx),
     }
+    refresh_menus(cx);
+}
+
+/// Tells the user a file could not be opened and drops it from the recent
+/// files.
+fn report_open_failure(path: &Path, detail: &str, prefer: Option<AnyWindowHandle>, cx: &mut App) {
+    let name = path.file_name().map_or_else(
+        || path.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    );
+    let msg = t!("error.open_failed", name = name).to_string();
+    let ok_label = t!("dialog.ok").to_string();
+    let target = prefer.or_else(|| cx.windows().first().copied());
+    if let Some(w) = target {
+        let _ = w.update(cx, |_, window, cx| {
+            drop(window.prompt(
+                PromptLevel::Critical,
+                &msg,
+                Some(detail),
+                &[ok_label.as_str()],
+                cx,
+            ));
+        });
+    }
+    cx.update_global::<AppState, _>(|s, _| {
+        s.recent.remove(sumi_workspace::RecentKind::File, path);
+        s.save_recent();
+    });
     refresh_menus(cx);
 }
 
