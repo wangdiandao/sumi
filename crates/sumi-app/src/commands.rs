@@ -37,6 +37,10 @@ const FILE: &[&str] = &[
     "file.save_as",
     "file.reload",
     "-",
+    "file.properties",
+    "-",
+    "file.preferences",
+    "-",
     "file.close",
 ];
 const EDIT: &[&str] = &[
