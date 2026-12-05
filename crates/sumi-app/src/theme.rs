@@ -85,7 +85,7 @@ pub fn editor_style(theme: &Theme, window_width: f32, cx: &App) -> EditorStyle {
     style.caret = hsla(c.foreground);
     style.selection = hsla(c.selection_background);
     style.muted = hsla(c.markup_foreground);
-    style.font_size = px(theme.body_font_size(None));
+    style.font_size = px(theme.body_font_size(None, window_width));
     style.max_width = Some(px(theme.body_max_width(window_width)));
     style
 }

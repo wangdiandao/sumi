@@ -9,14 +9,14 @@ use std::path::Path;
 use sumi_config::prefs::AppearancePrefs;
 use sumi_config::{BUILTIN_THEMES, DEFAULT_THEME};
 
-/// Bundled theme files shipped in this version, in menu order.
-///
-/// Paper (`zhiye`), Folio (`shujuan`) and Journal (`qingkan`) are added in
-/// `0.0.5`; their IDs are already reserved through
-/// [`sumi_config::BUILTIN_THEMES`].
+/// The five built-in theme files, in menu order (the IDs of
+/// [`sumi_config::BUILTIN_THEMES`]): Clean, Midnight, Paper, Folio, Journal.
 pub const BUNDLED_THEMES: &[(&str, &str)] = &[
     ("qingjian", include_str!("../themes/qingjian.json")),
     ("moye", include_str!("../themes/moye.json")),
+    ("zhiye", include_str!("../themes/zhiye.json")),
+    ("shujuan", include_str!("../themes/shujuan.json")),
+    ("qingkan", include_str!("../themes/qingkan.json")),
 ];
 
 /// Global user override file, applied to every theme.
@@ -347,6 +347,7 @@ fn minimal_theme() -> Theme {
             line_height: 1.6,
             code_font_size: 0.9,
             body_align: BodyAlign::Left,
+            root_font_size_breakpoints: Vec::new(),
             headings: Headings {
                 h1: h(2.0),
                 h2: h(1.5),

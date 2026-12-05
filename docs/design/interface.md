@@ -183,7 +183,7 @@ No concrete color values are specified, only roles and relative relationships: b
 - Block style rules shared by the themes: blockquotes have a left rule, code blocks have a light background and padding, tables have grid lines, horizontal rules are thin lines; concrete values are decided by the theme.
 - When the user sets a custom font size, the body scales proportionally from the theme's root font size; interface controls do not grow with it.
 
-> **Stack adaptation (A1):** The five built-in themes are defined as JSON theme files `themes/<theme-id>.json` containing interface color tokens plus body typography/layout tokens (fonts, root font size, maximum-width breakpoints by window width, block styles); relative units such as `em` are resolved against the theme's root font size. See [system architecture · A1](../architecture.md#a1).
+> **Stack adaptation (A1):** The five built-in themes are defined as JSON theme files `themes/<theme-id>.json` containing interface color tokens plus body typography/layout tokens (fonts, root font size and root-font-size breakpoints by window width, maximum-width breakpoints by window width, block styles); relative units such as `em` are resolved against the theme's root font size at the current window width. See [system architecture · A1](../architecture.md#a1).
 
 <a id="style-precedence"></a>
 

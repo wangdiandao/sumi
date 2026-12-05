@@ -200,8 +200,21 @@ pub struct Typography {
     pub code_font_size: f32,
     /// Paragraph alignment.
     pub body_align: BodyAlign,
+    /// Larger root font sizes by window width, strictly ascending; headings
+    /// (sized in em) step up with the body.
+    pub root_font_size_breakpoints: Vec<FontSizeBreakpoint>,
     /// Heading styles.
     pub headings: Headings,
+}
+
+/// One root font size tier: applies when the window width W ≥ `minWindowWidth`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct FontSizeBreakpoint {
+    /// Minimum window width (inclusive) in px.
+    pub min_window_width: f32,
+    /// Root (body) font size in px at and above that window width.
+    pub root_font_size: f32,
 }
 
 /// A length in px or em (resolved against the theme's root font size).
@@ -411,7 +424,14 @@ impl Theme {
             && l.body_max_width_breakpoints
                 .windows(2)
                 .all(|w| w[0].min_window_width < w[1].min_window_width);
+        let font_breakpoints_ok = t.root_font_size_breakpoints.iter().all(|bp| {
+            in_range(bp.min_window_width, 1.0, 100_000.0) && in_range(bp.root_font_size, 8.0, 72.0)
+        }) && t
+            .root_font_size_breakpoints
+            .windows(2)
+            .all(|w| w[0].min_window_width < w[1].min_window_width);
         !self.name.trim().is_empty()
+            && font_breakpoints_ok
             && valid_families(&self.fonts.body)
             && valid_families(&self.fonts.monospace)
             && self.fonts.heading.as_deref().is_none_or(valid_families)
@@ -472,27 +492,45 @@ impl Theme {
         self.headings().get(index).copied()
     }
 
-    /// Body font size in px: the custom size (clamped to 9–24) or the
-    /// theme's root font size when "auto".
+    /// Theme root font size in px at window width `window_width` (W): the
+    /// last `rootFontSizeBreakpoints` tier whose `minWindowWidth` ≤ W, else
+    /// `rootFontSize`.
     #[must_use]
-    pub fn body_font_size(&self, custom: Option<u8>) -> f32 {
-        custom.map_or(self.typography.root_font_size, |px| {
-            f32::from(px.clamp(
-                *CUSTOM_FONT_SIZE_RANGE.start(),
-                *CUSTOM_FONT_SIZE_RANGE.end(),
-            ))
-        })
+    pub fn root_font_size(&self, window_width: f32) -> f32 {
+        let t = &self.typography;
+        t.root_font_size_breakpoints
+            .iter()
+            .rev()
+            .find(|bp| window_width >= bp.min_window_width)
+            .map_or(t.root_font_size, |bp| bp.root_font_size)
     }
 
-    /// Factor by which body sizes scale from the theme's root font size; the
-    /// interface controls never scale with it.
+    /// Body font size in px at window width `window_width`: the custom size
+    /// (clamped to 9–24) or the theme's root font size for that width when
+    /// "auto".
     #[must_use]
-    pub fn body_scale(&self, custom: Option<u8>) -> f32 {
-        self.body_font_size(custom) / self.typography.root_font_size
+    pub fn body_font_size(&self, custom: Option<u8>, window_width: f32) -> f32 {
+        custom.map_or_else(
+            || self.root_font_size(window_width),
+            |px| {
+                f32::from(px.clamp(
+                    *CUSTOM_FONT_SIZE_RANGE.start(),
+                    *CUSTOM_FONT_SIZE_RANGE.end(),
+                ))
+            },
+        )
+    }
+
+    /// Factor by which body sizes scale from the theme's root font size at
+    /// window width `window_width`; the interface controls never scale with it.
+    #[must_use]
+    pub fn body_scale(&self, custom: Option<u8>, window_width: f32) -> f32 {
+        self.body_font_size(custom, window_width) / self.root_font_size(window_width)
     }
 
     /// Body maximum width in px for window width `window_width` (W, not the
-    /// remaining body width): the last tier whose `minWindowWidth` ≤ W.
+    /// remaining body width): the last tier whose `minWindowWidth` ≤ W; `em`
+    /// lengths resolve against the root font size at W.
     #[must_use]
     pub fn body_max_width(&self, window_width: f32) -> f32 {
         let l = &self.layout;
@@ -502,7 +540,7 @@ impl Theme {
             .rev()
             .find(|bp| window_width >= bp.min_window_width)
             .map_or(l.body_max_width, |bp| bp.max_width);
-        len.to_px(self.typography.root_font_size)
+        len.to_px(self.root_font_size(window_width))
     }
 
     /// Content box width: the theme maximum, never wider than the available

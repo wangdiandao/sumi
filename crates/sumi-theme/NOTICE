@@ -1,0 +1,37 @@
+sumi-theme
+Copyright 2026 The Sumi contributors
+Licensed under the Apache License, Version 2.0 (see LICENSE at the repository root).
+
+This crate bundles third-party fonts, all licensed under the SIL Open Font
+License, Version 1.1. Each file is distributed unmodified; the complete
+license text and copyright notice of each family is in fonts/<family>/OFL.txt.
+
+  fonts/open-sans/OpenSans-Regular.ttf, OpenSans-Bold.ttf, OpenSans-Italic.ttf
+    Open Sans. Copyright 2020 The Open Sans Project Authors.
+    From https://github.com/googlefonts/opensans (fonts/ttf) at commit
+    6cbc400d4855abee59d85c4ed871d510399bce7b.
+
+  fonts/pt-serif/PT_Serif-Web-Regular.ttf, PT_Serif-Web-Bold.ttf,
+  PT_Serif-Web-Italic.ttf
+    PT Serif. Copyright (c) 2010, ParaType Ltd., with Reserved Font Names
+    "PT Sans", "PT Serif" and "ParaType".
+    From https://github.com/google/fonts (ofl/ptserif) at commit
+    4662aa00aa3cbe69de11428b65ead922c2ab9683.
+
+  fonts/vollkorn/Vollkorn-Regular.ttf, Vollkorn-Bold.ttf, Vollkorn-Italic.ttf
+    Vollkorn. Copyright 2017 The Vollkorn Project Authors.
+    From https://github.com/FAlthausen/Vollkorn-Typeface (fonts/ttf) at
+    commit 38ab7a896bd6b163ac7f834ec696d6c68e5dedd6.
+
+  fonts/merriweather/Merriweather-Regular.ttf, Merriweather-Bold.ttf,
+  Merriweather-Italic.ttf
+    Merriweather. Copyright 2016 The Merriweather Project Authors, with
+    Reserved Font Name "Merriweather".
+    From https://github.com/SorkinType/Merriweather (fonts/ttf) at commit
+    4481226b336843648b5b2ee64f75737f262ded15.
+
+  fonts/lato/Lato-Bold.ttf
+    Lato. Copyright (c) 2010-2014 by tyPoland Lukasz Dziedzic, with Reserved
+    Font Name "Lato".
+    From https://github.com/google/fonts (ofl/lato) at commit
+    4662aa00aa3cbe69de11428b65ead922c2ab9683.
