@@ -10309,6 +10309,8 @@ name = "xtask"
 version = "0.0.1"
 dependencies = [
  "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
 ]
 
 [[package]]

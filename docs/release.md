@@ -64,6 +64,18 @@ When preparing a release:
 - Installers include text editing, the five built-in themes and their fonts, offline code highlighting / math / diagram capability, the English spell-check dictionary, and help documents; Pandoc is not bundled.
 - Code signing and notarization are settled in the `0.1.0` release process.
 
+<a id="packaging-layout"></a>
+
+### Packaging inputs and pipeline
+
+- **Architecture labels**: `<arch>` is `x64` / `arm64` for Windows and macOS, `x86_64` / `aarch64` for the AppImage, and `amd64` / `arm64` for the `.deb` (the Debian architecture); `<version>` is `[workspace.package].version`. In the `.deb` control file a SemVer pre-release is written with `~` (`0.2.0~beta.1`) so that it sorts before the release; the file name keeps the SemVer version.
+- **Inputs**: the NSIS script, the macOS `Info.plist`, and the Linux desktop entry, icon, `AppRun`, and `.deb` control template live in `packaging/{windows,macos,linux}/`. The themes, fonts, English dictionary, and help documents are compiled into the executable, so the installers ship one executable plus license notices (Sumi, bundled fonts, dictionaries): under `resources\licenses` on Windows, `Contents/Resources/licenses` on macOS, and `/usr/share/doc/sumi` on Linux.
+- **Local build**: `cargo run -p xtask -- dist [--target <triple>] [--out <dir>]` builds the release executable and the host platform's installers, then writes a `.sha256` per artifact and `SHA256SUMS.txt` for every artifact in the output directory (default `target/dist`). It needs `makensis` (NSIS 3.x, or the `MAKENSIS` variable) on Windows, `hdiutil` on macOS, and `appimagetool` (or `APPIMAGETOOL`), `dpkg-deb`, and `dpkg-shlibdeps` on Linux.
+- **Windows installer**: installs per user without elevation into `%LOCALAPPDATA%\Programs\Sumi` (changeable on the directory page) and remembers the directory, so the in-app updater's `/S` run upgrades the same installation and keeps the earlier component choices. The optional "Associate Markdown files" component registers `md`, `markdown`, `mmd`, `mkd`, `mdwn`, `mdown`, `mdx`, `mdtxt`, `mdtext`, `rmd`, `rmarkdown`, and `qmd` under `HKCU\Software\Classes` (it lists Sumi in "Open with" and becomes the default only for extensions without a user handler; generic text extensions are not claimed); "Add to PATH" edits the user `PATH`. The uninstaller removes only what the installer wrote.
+- **macOS bundle**: `Sumi.app` (executable `sumi`) declares `net.daringfireball.markdown` (imported type with the extensions above), TextBundle / TextPack, and plain text as editable document types; until signing is settled the bundle carries an ad-hoc signature.
+- **Linux packages**: the desktop entry declares `text/markdown` and `text/x-markdown`; the `.deb` installs `/usr/bin/sumi`, and its dependencies come from `dpkg-shlibdeps` plus the libraries GPUI loads at run time.
+- **Release pipeline**: `.github/workflows/release.yml` builds `x86_64-pc-windows-msvc`, `aarch64-apple-darwin`, `x86_64-apple-darwin`, and `x86_64-unknown-linux-gnu` with the same `xtask dist`, checks that the tag equals `v<version>`, aggregates `SHA256SUMS.txt`, and on a `vX.Y.Z` tag creates the GitHub Release with the `CHANGELOG.md` section of that version as its notes. A manual run (`workflow_dispatch`) only uploads the artifacts to the workflow run and never publishes.
+
 <a id="prepare-and-publish"></a>
 
 ## Prepare and publish

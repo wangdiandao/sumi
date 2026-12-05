@@ -64,6 +64,18 @@ Workspace 内全部 crate 统一使用根清单 `[workspace.package]` 的语义�
 - 安装包包含正文编辑、五套内置主题及其字体、离线代码高亮 / 公式 / 图表能力、英文拼写词典与帮助文档；Pandoc 不随包分发。
 - 代码签名与公证在 `0.1.0` 发布流程中确定。
 
+<a id="packaging-layout"></a>
+
+### 打包输入与流水线
+
+- **架构标签**：`<arch>` 在 Windows 与 macOS 为 `x64` / `arm64`，AppImage 为 `x86_64` / `aarch64`，`.deb` 为 Debian 架构名 `amd64` / `arm64`；`<version>` 取自 `[workspace.package].version`。`.deb` 控制文件中的 SemVer 预发布版本写作 `~`（`0.2.0~beta.1`），使其排在正式版之前；文件名仍使用 SemVer 版本。
+- **输入文件**：NSIS 脚本、macOS `Info.plist`，以及 Linux 桌面文件、图标、`AppRun` 与 `.deb` 控制模板位于 `packaging/{windows,macos,linux}/`。主题、字体、英文词典与帮助文档已编译进可执行文件，因此安装包只包含一个可执行文件和许可声明（Sumi、内置字体、词典）：Windows 位于 `resources\licenses`，macOS 位于 `Contents/Resources/licenses`，Linux 位于 `/usr/share/doc/sumi`。
+- **本地构建**：`cargo run -p xtask -- dist [--target <triple>] [--out <dir>]` 构建发布版可执行文件与当前平台的安装包，并为每个产物写入 `.sha256`，为输出目录（默认 `target/dist`）中的全部产物写入 `SHA256SUMS.txt`。Windows 需要 `makensis`（NSIS 3.x，或 `MAKENSIS` 变量），macOS 需要 `hdiutil`，Linux 需要 `appimagetool`（或 `APPIMAGETOOL`）、`dpkg-deb` 与 `dpkg-shlibdeps`。
+- **Windows 安装程序**：按当前用户安装、无需提权，默认目录 `%LOCALAPPDATA%\Programs\Sumi`（可在目录页修改）并记住该目录，应用内更新器以 `/S` 运行时升级同一安装并沿用之前的组件选择。可选组件“关联 Markdown 文件”在 `HKCU\Software\Classes` 下登记 `md`、`markdown`、`mmd`、`mkd`、`mdwn`、`mdown`、`mdx`、`mdtxt`、`mdtext`、`rmd`、`rmarkdown`、`qmd`（Sumi 出现在“打开方式”中，仅对用户尚无处理程序的扩展名设为默认；不占用通用文本扩展名）；“添加到 PATH”修改用户 `PATH`。卸载程序只移除安装程序写入的内容。
+- **macOS 应用包**：`Sumi.app`（可执行文件 `sumi`）声明 `net.daringfireball.markdown`（导入类型，扩展名同上）、TextBundle / TextPack 与纯文本为可编辑文档类型；签名确定前应用包使用临时（ad-hoc）签名。
+- **Linux 包**：桌面文件声明 `text/markdown` 与 `text/x-markdown`；`.deb` 安装 `/usr/bin/sumi`，依赖由 `dpkg-shlibdeps` 计算并补充 GPUI 运行时加载的库。
+- **发布流水线**：`.github/workflows/release.yml` 以同一 `xtask dist` 构建 `x86_64-pc-windows-msvc`、`aarch64-apple-darwin`、`x86_64-apple-darwin` 与 `x86_64-unknown-linux-gnu`，校验标签等于 `v<version>`，汇总 `SHA256SUMS.txt`，并在 `vX.Y.Z` 标签上以 `CHANGELOG.md` 中该版本小节为说明创建 GitHub Release。手动运行（`workflow_dispatch`）只把产物上传到该次工作流运行，从不发布。
+
 <a id="prepare-and-publish"></a>
 
 ## 准备与发布
