@@ -18,3 +18,4 @@ See [versioning and releases](docs/release.md) for the version policy, the versi
 - Files changed by other programs reload automatically when there is nothing unsaved, or after confirmation; File > Reload from Disk. Both can be undone.
 - Sidebar with the workspace file tree and the document outline (View > Toggle Sidebar, Outline, File Tree); File > Open Folder, and folders passed on the command line open as the workspace.
 - Quick Open (Primary+P): find files of the workspace and recent files by name.
+- Workspace search (Primary+Shift+F): search the Markdown files of the open folder, with match case, whole word and regular expressions; results are grouped by file and open at the match.

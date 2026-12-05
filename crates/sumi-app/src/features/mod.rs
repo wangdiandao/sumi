@@ -6,3 +6,4 @@ pub mod safety;
 pub mod sidebar;
 pub mod status_bar;
 pub mod workspace;
+pub mod workspace_search;

@@ -5,6 +5,7 @@
 
 use crate::commands::Run;
 use crate::features::workspace::{Workspace, WorkspaceChanged};
+use crate::features::workspace_search::{OpenMatch, WorkspaceSearch};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
@@ -29,6 +30,9 @@ pub enum SidebarTab {
     Files,
     /// Document outline.
     Outline,
+    /// Workspace content search (the tabs become "Files (back)" and
+    /// "Search").
+    Search,
 }
 
 /// What the window does for the sidebar.
@@ -38,6 +42,8 @@ pub enum SidebarEvent {
     Open(PathBuf),
     /// Move the caret to a document offset (outline entry).
     JumpTo(usize),
+    /// Open a file and select a range (search result).
+    OpenAt(PathBuf, std::ops::Range<usize>),
 }
 
 /// Sidebar state.
@@ -48,6 +54,7 @@ pub struct Sidebar {
     rows: Rc<Vec<TreeRow>>,
     outline: Rc<Vec<HeadingEntry>>,
     list: UniformListScrollHandle,
+    search: Entity<WorkspaceSearch>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -58,14 +65,21 @@ impl Sidebar {
     pub fn new(
         editor: Entity<Editor>,
         workspace: Entity<Workspace>,
+        window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) -> Self {
+        let search = cx.new(|cx| WorkspaceSearch::new(window, cx));
         let subs = vec![
             cx.subscribe(&workspace, |this, ws, _: &WorkspaceChanged, cx| {
                 this.rows = ws.read(cx).rows();
+                let root = ws.read(cx).root().map(std::path::Path::to_path_buf);
+                this.search.update(cx, |s, cx| s.set_root(root, cx));
                 cx.notify();
             }),
             Self::follow(&editor, cx),
+            cx.subscribe(&search, |_, _, ev: &OpenMatch, cx| {
+                cx.emit(SidebarEvent::OpenAt(ev.path.clone(), ev.range.clone()));
+            }),
         ];
         let rows = workspace.read(cx).rows();
         let outline = Rc::new(heading_index(editor.read(cx).document()));
@@ -76,6 +90,7 @@ impl Sidebar {
             rows,
             outline,
             list: UniformListScrollHandle::new(),
+            search,
             _subscriptions: subs,
         }
     }
@@ -103,6 +118,14 @@ impl Sidebar {
         cx.notify();
     }
 
+    /// Shows the Search page with the query focused (Primary+Shift+F).
+    pub fn show_search(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.tab = SidebarTab::Search;
+        let input = self.search.read(cx).focus_handle(cx);
+        input.focus(window, cx);
+        cx.notify();
+    }
+
     fn render_tabs(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let underline = cx.theme().foreground;
         let tab = move |id: &'static str, label: String, active: bool| {
@@ -115,6 +138,23 @@ impl Sidebar {
                 .when(active, |d| d.font_weight(FontWeight::BOLD).border_b_2())
                 .child(label)
         };
+        if self.tab == SidebarTab::Search {
+            return h_flex()
+                .justify_center()
+                .gap_2()
+                .py_1()
+                .text_sm()
+                .child(
+                    tab("sidebar-back", t!("sidebar.files_back").to_string(), false).on_click(
+                        cx.listener(|this, _, _, cx| this.set_tab(SidebarTab::Files, cx)),
+                    ),
+                )
+                .child(tab(
+                    "sidebar-search",
+                    t!("sidebar.search").to_string(),
+                    true,
+                ));
+        }
         h_flex()
             .justify_center()
             .gap_2()
@@ -278,6 +318,13 @@ impl Sidebar {
                         ),
                     )
                     .item(
+                        PopupMenuItem::new(t!("sidebar.search").to_string()).on_click(
+                            |_, window, cx| {
+                                window.dispatch_action(Box::new(Run("view.search")), cx);
+                            },
+                        ),
+                    )
+                    .item(
                         PopupMenuItem::new(t!("sidebar.refresh").to_string()).on_click(
                             move |_, _, cx| {
                                 ws.update(cx, |w, cx| w.refresh(cx)).ok();
@@ -294,6 +341,11 @@ impl Render for Sidebar {
         let body = match self.tab {
             SidebarTab::Files => self.render_files(cx),
             SidebarTab::Outline => self.render_outline(cx),
+            SidebarTab::Search => div()
+                .flex_1()
+                .min_h_0()
+                .child(self.search.clone())
+                .into_any_element(),
         };
         let mut column = v_flex()
             .id("sidebar")

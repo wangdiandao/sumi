@@ -31,6 +31,8 @@ pub struct SumiWindow {
     show_sidebar: bool,
     sidebar_width: f32,
     quick_open: Option<(Entity<QuickOpen>, Subscription)>,
+    /// Range to select once the window shows this file (search result).
+    reveal_after_switch: Option<(PathBuf, std::ops::Range<usize>)>,
     find_bar: Option<(Entity<FindBar>, Subscription)>,
     show_status_bar: bool,
     _subscriptions: Vec<Subscription>,
@@ -46,7 +48,7 @@ impl SumiWindow {
         let menu_bar = (!cfg!(target_os = "macos")).then(|| AppMenuBar::new(cx));
         let safety = Self::new_safety(&editor, window, cx);
         let workspace = cx.new(|_| Workspace::new());
-        let sidebar = cx.new(|cx| Sidebar::new(editor.clone(), workspace.clone(), cx));
+        let sidebar = cx.new(|cx| Sidebar::new(editor.clone(), workspace.clone(), window, cx));
         let sidebar_width = if width <= 1000. {
             NARROW_WIDTH
         } else {
@@ -62,6 +64,10 @@ impl SumiWindow {
                 window,
                 |this, _, ev: &SidebarEvent, window, cx| match ev {
                     SidebarEvent::Open(path) => this.switch_to(path.clone(), window, cx),
+                    SidebarEvent::OpenAt(path, range) => {
+                        this.reveal_after_switch = Some((path.clone(), range.clone()));
+                        this.switch_to(path.clone(), window, cx);
+                    }
                     SidebarEvent::JumpTo(at) => {
                         let at = *at;
                         this.editor.update(cx, |e, cx| {
@@ -82,6 +88,7 @@ impl SumiWindow {
             show_sidebar: false,
             sidebar_width,
             quick_open: None,
+            reveal_after_switch: None,
             find_bar: None,
             show_status_bar: true,
             _subscriptions: subs,
@@ -130,7 +137,19 @@ impl SumiWindow {
         self.editor = editor;
         self.update_title(window, cx);
         self.focus_editor(window, cx);
+        self.apply_reveal(cx);
         cx.notify();
+    }
+
+    fn apply_reveal(&mut self, cx: &mut Context<'_, Self>) {
+        let Some((path, range)) = self.reveal_after_switch.take() else {
+            return;
+        };
+        if self.path(cx).as_deref() == Some(path.as_path()) {
+            self.editor.update(cx, |e, cx| {
+                e.select(sumi_document::Selection::range(range.start, range.end), cx);
+            });
+        }
     }
 
     fn new_safety(
@@ -268,6 +287,11 @@ impl SumiWindow {
             "view.fullscreen" => window.toggle_fullscreen(),
             "view.toggle_sidebar" => {
                 self.show_sidebar = !self.show_sidebar;
+                cx.notify();
+            }
+            "view.search" => {
+                self.show_sidebar = true;
+                self.sidebar.update(cx, |s, cx| s.show_search(window, cx));
                 cx.notify();
             }
             "view.outline" | "view.file_tree" => {
@@ -421,6 +445,7 @@ impl SumiWindow {
     /// (`docs/design/workspace.md#autosave`).
     pub fn switch_to(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<'_, Self>) {
         if self.path(cx).as_deref() == Some(path.as_path()) {
+            self.apply_reveal(cx);
             self.focus_editor(window, cx);
             return;
         }
