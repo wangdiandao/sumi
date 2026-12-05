@@ -80,6 +80,12 @@ pub fn run() -> ExitCode {
         .with_assets(gpui_kit::assets::Assets)
         .run(move |cx| {
             gpui_kit::init(cx);
+            // The fonts bundled with the themes (OFL, `sumi-theme/fonts`).
+            let fonts = sumi_theme::BUNDLED_FONTS
+                .iter()
+                .map(|f| std::borrow::Cow::Borrowed(f.data))
+                .collect();
+            let _ = cx.text_system().add_fonts(fonts);
             let mut state = AppState::new(prefs, dirs, themes, recent, keymap, drafts);
             if let (Some(d), Some(temp)) = (&state.dirs, temp) {
                 let support = crate::containers::support(d, temp);

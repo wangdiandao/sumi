@@ -1,0 +1,2 @@
+# Upstream license files are kept byte-for-byte.
+*.txt -text -whitespace
