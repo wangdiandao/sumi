@@ -1,16 +1,27 @@
 //! Converts the view model into `gpui-base` editor-host block nodes. Every
 //! text leaf carries its document node identity as the leaf key, so geometry
-//! comes back per leaf (`docs/architecture.md#editing-surfaces`).
+//! comes back per leaf (`docs/architecture.md#editing-surfaces`). Derived
+//! content (math, diagrams, HTML, images, code highlighting) is drawn from
+//! the results of `sumi-render` held by the editor's derived store
+//! (`docs/architecture.md#rendering-pipeline`).
 
-use crate::model::{LeafKind, VBlock, ViewModel};
-use crate::projection::LeafProjection;
-use gpui_kit::Hsla;
-use gpui_kit::base::text::editor_host::{
-    BlockNode, CodeBlock, ColumnAlign, InlineNode, LinkMark, Paragraph, RenderContext, Table,
-    TextMark,
+use crate::derived::DerivedStore;
+use crate::model::{Derived, LeafKind, VBlock, ViewModel};
+use crate::preview::{
+    BLOCK, BlockBounds, BlockPreview, INLINE, InlinePreview, PreviewBody, PreviewTheme,
+    encode_image,
 };
+use crate::projection::{InlineObject, LeafProjection};
+use gpui_kit::base::text::MarkdownNode;
+use gpui_kit::base::text::editor_host::{
+    BlockNode, BlockState, CodeBlock, ColumnAlign, ImageNode, InlineNode, LinkMark, Paragraph,
+    RenderContext, Table, TextMark,
+};
+use gpui_kit::{Hsla, SharedUri, px, rgba};
 use std::ops::Range;
-use sumi_syntax::Align;
+use std::sync::Arc;
+use sumi_render::RendererKind;
+use sumi_syntax::{Align, NodeId};
 
 /// Colored display ranges per leaf key.
 pub type LeafColors = Vec<(u64, Vec<(Range<usize>, Hsla)>)>;
@@ -22,6 +33,16 @@ pub struct MarkColors {
     pub muted: Hsla,
     /// `==highlight==` background.
     pub highlight: Hsla,
+}
+
+/// What derived content is drawn from.
+pub(crate) struct DerivedCx<'a> {
+    /// Committed derived results.
+    pub store: &'a DerivedStore,
+    /// Preview colors and labels.
+    pub theme: Arc<PreviewTheme>,
+    /// Where rendered blocks report their bounds.
+    pub bounds: BlockBounds,
 }
 
 /// The converted blocks plus per-leaf foreground ranges for dimmed markup.
@@ -52,12 +73,22 @@ impl Rendered {
     }
 }
 
-/// Converts the model.
+/// Converts the model without derived content (objects show as text).
 #[must_use]
 pub fn render_model(model: &ViewModel, colors: MarkColors) -> Rendered {
+    render_model_with(model, colors, None)
+}
+
+/// Converts the model, drawing derived content from `derived`.
+pub(crate) fn render_model_with(
+    model: &ViewModel,
+    colors: MarkColors,
+    derived: Option<&DerivedCx<'_>>,
+) -> Rendered {
     let mut c = Conv {
         model,
         colors,
+        derived,
         foregrounds: Vec::new(),
     };
     let blocks = model.blocks.iter().map(|b| c.block(b)).collect();
@@ -70,6 +101,7 @@ pub fn render_model(model: &ViewModel, colors: MarkColors) -> Rendered {
 struct Conv<'a> {
     model: &'a ViewModel,
     colors: MarkColors,
+    derived: Option<&'a DerivedCx<'a>>,
     foregrounds: LeafColors,
 }
 
@@ -78,15 +110,72 @@ impl Conv<'_> {
         self.model.leaves.get(&key).map(|l| &l.projection)
     }
 
+    fn object(&self, key: u64, doc_start: usize, object: &InlineObject) -> Option<InlineNode> {
+        let d = self.derived?;
+        Some(match object {
+            InlineObject::Math { tex } => {
+                let shown = d.store.inline_math(key, doc_start).unwrap_or_default();
+                let spoken = match shown.presentation.as_deref() {
+                    Some(crate::derived::Presentation::Math(m)) => m.render.spoken.clone(),
+                    _ => tex.clone(),
+                };
+                InlineNode::custom(
+                    MarkdownNode::new(
+                        INLINE,
+                        InlinePreview {
+                            shown,
+                            tex: tex.clone(),
+                            theme: d.theme.clone(),
+                        },
+                    )
+                    .text(format!("${tex}$"))
+                    .markdown(format!("${tex}$"))
+                    .accessibility_label(spoken),
+                )
+            }
+            InlineObject::Image {
+                src,
+                alt,
+                title,
+                width,
+                height,
+            } => {
+                let mut image = ImageNode::default();
+                image.url = SharedUri::from(encode_image(d.store.base(), src));
+                image.alt = (!alt.is_empty()).then(|| alt.clone().into());
+                image.title = title.clone().map(Into::into);
+                #[allow(clippy::cast_precision_loss)]
+                {
+                    image.width = width.map(|w| px(w as f32).into());
+                    image.height = height.map(|h| px(h as f32).into());
+                }
+                InlineNode::image(image)
+            }
+        })
+    }
+
     fn paragraph(&mut self, key: u64) -> Paragraph {
         let mut para = Paragraph::default();
         let Some(p) = self.projection(key) else {
             return para.with_leaf_key(key);
         };
+        let p = p.clone();
         let mut marks = Vec::new();
-        let mut muted = Vec::new();
+        let mut colored = Vec::new();
+        let mut run_start = 0;
         for piece in &p.pieces {
             if piece.display.is_empty() {
+                continue;
+            }
+            if let Some(object) = &piece.object
+                && let Some(node) = self.object(key, piece.doc.start, object)
+            {
+                if piece.display.start > run_start {
+                    let text = p.text[run_start..piece.display.start].to_owned();
+                    para.push(InlineNode::new(text).marks(std::mem::take(&mut marks)));
+                }
+                para.push(node);
+                run_start = piece.display.end;
                 continue;
             }
             let s = piece.style;
@@ -103,15 +192,20 @@ impl Conv<'_> {
                     title: None,
                 }),
             };
-            marks.push((piece.display.clone(), mark));
+            let local = piece.display.start - run_start..piece.display.end - run_start;
+            marks.push((local, mark));
             if s.muted {
-                muted.push((piece.display.clone(), self.colors.muted));
+                colored.push((piece.display.clone(), self.colors.muted));
+            } else if let Some(c) = s.color {
+                colored.push((piece.display.clone(), rgba(c).into()));
             }
         }
-        let text = p.text.clone();
-        para.push(InlineNode::new(text).marks(marks));
-        if !muted.is_empty() {
-            self.foregrounds.push((key, muted));
+        if run_start < p.text.len() || run_start == 0 {
+            let text = p.text[run_start..].to_owned();
+            para.push(InlineNode::new(text).marks(marks));
+        }
+        if !colored.is_empty() {
+            self.foregrounds.push((key, colored));
         }
         para.with_leaf_key(key)
     }
@@ -134,9 +228,68 @@ impl Conv<'_> {
         }
     }
 
+    /// A derived block: its preview, below its source while selected.
+    fn rendered(&mut self, key: u64, derived: Derived, source: bool) -> BlockNode {
+        let kind = self
+            .model
+            .leaves
+            .get(&key)
+            .map_or(LeafKind::Code { lang: None }, |l| l.kind.clone());
+        let Some(d) = self.derived else {
+            return self.leaf(key, &kind);
+        };
+        let text = self
+            .projection(key)
+            .map(|p| p.text.clone())
+            .unwrap_or_default();
+        let node = NodeId(key);
+        let body = match derived {
+            Derived::Math => PreviewBody::Math {
+                shown: d.store.shown(node, RendererKind::Math),
+                source: text.clone(),
+            },
+            Derived::Diagram(_) => PreviewBody::Diagram {
+                shown: d.store.shown(node, RendererKind::Diagram),
+                source: text.clone(),
+            },
+            Derived::Html => PreviewBody::Html {
+                fragment: d.store.html(node).unwrap_or_default(),
+                base: d.store.base().clone(),
+                remote: d.store.remote_images(),
+            },
+        };
+        let preview = BlockNode::Custom {
+            node: MarkdownNode::new(
+                BLOCK,
+                BlockPreview {
+                    key,
+                    register: (!source).then(|| d.bounds.clone()),
+                    body,
+                    theme: d.theme.clone(),
+                },
+            )
+            .text(text.clone())
+            .markdown(text),
+            state: BlockState::default(),
+        };
+        if source {
+            BlockNode::Root {
+                children: vec![self.leaf(key, &kind), preview],
+                span: None,
+            }
+        } else {
+            preview
+        }
+    }
+
     fn block(&mut self, b: &VBlock) -> BlockNode {
         match b {
             VBlock::Leaf { key, kind } => self.leaf(*key, kind),
+            VBlock::Rendered {
+                key,
+                derived,
+                source,
+            } => self.rendered(*key, *derived, *source),
             VBlock::Quote(children) | VBlock::Callout(_, children) => BlockNode::Blockquote {
                 children: children.iter().map(|c| self.block(c)).collect(),
                 span: None,
