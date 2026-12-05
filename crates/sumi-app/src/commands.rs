@@ -102,6 +102,7 @@ const FORMAT: &[&str] = &[
 const VIEW: &[&str] = &[
     "view.toggle_sidebar",
     "view.outline",
+    "view.articles",
     "view.file_tree",
     "view.search",
     "-",

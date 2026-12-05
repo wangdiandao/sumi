@@ -7,7 +7,9 @@ use crate::commands::{OpenRecent, Run, SetTheme};
 use crate::features::find_bar::{FindBar, FindBarEvent};
 use crate::features::quick_open::{QuickOpen, QuickOpenEvent};
 use crate::features::safety::{DocSafety, SafetyEvent};
-use crate::features::sidebar::{DEFAULT_WIDTH, NARROW_WIDTH, Sidebar, SidebarEvent, SidebarTab};
+use crate::features::sidebar::{
+    DEFAULT_WIDTH, FilesView, NARROW_WIDTH, Sidebar, SidebarEvent, SidebarTab,
+};
 use crate::features::status_bar::StatusBar;
 use crate::features::workspace::Workspace;
 use crate::session::DocSession;
@@ -326,14 +328,20 @@ impl SumiWindow {
                 self.sidebar.update(cx, |s, cx| s.show_search(window, cx));
                 cx.notify();
             }
-            "view.outline" | "view.file_tree" => {
-                let tab = if id == "view.outline" {
-                    SidebarTab::Outline
+            "view.outline" => {
+                self.show_sidebar = true;
+                self.sidebar
+                    .update(cx, |s, cx| s.set_tab(SidebarTab::Outline, cx));
+                cx.notify();
+            }
+            "view.file_tree" | "view.articles" => {
+                let view = if id == "view.articles" {
+                    FilesView::List
                 } else {
-                    SidebarTab::Files
+                    FilesView::Tree
                 };
                 self.show_sidebar = true;
-                self.sidebar.update(cx, |s, cx| s.set_tab(tab, cx));
+                self.sidebar.update(cx, |s, cx| s.set_files_view(view, cx));
                 cx.notify();
             }
             "file.open_folder" => self.prompt_open_folder(window, cx),
