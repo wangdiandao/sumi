@@ -1,6 +1,6 @@
 [package]
 name = "sumi-render"
-description = "Sumi derived rendering: HTML safe subset, image paths, code languages and highlighting"
+description = "Sumi derived rendering: math, diagrams, code tokens, HTML subset and images, without GPUI"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,6 +9,9 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+sumi-theme.workspace = true
+merman.workspace = true
+serde_json.workspace = true
 sumi-config.workspace = true
 html5ever.workspace = true
 syntect.workspace = true

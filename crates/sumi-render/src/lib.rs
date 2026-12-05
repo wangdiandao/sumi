@@ -7,6 +7,7 @@
 
 pub mod code;
 pub mod command;
+pub mod diagram;
 pub mod html;
 pub mod image;
 pub mod url;

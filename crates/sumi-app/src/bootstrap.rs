@@ -63,10 +63,19 @@ pub fn run() -> ExitCode {
         RecentItems::load(&d.recent_items(), PathCase::native()).0
     });
     let request = parsed.request;
+    // Drafts of an abnormal exit are found here; temporary resources left
+    // by a crash are removed (`docs/design/rendering.md#cancellation-cleanup`).
+    let drafts = dirs
+        .as_ref()
+        .and_then(|d| sumi_persist::DraftStore::system(d).ok())
+        .map(|(store, _)| store);
+    if let Some(d) = &dirs {
+        let _ = sumi_persist::TempRegistry::system(d);
+    }
 
     gpui_kit::application().run(move |cx| {
         gpui_kit::init(cx);
-        let state = AppState::new(prefs, dirs, themes, recent, keymap);
+        let state = AppState::new(prefs, dirs, themes, recent, keymap, drafts);
         crate::theme::apply_ui(&state.theme, None, cx);
         cx.bind_keys(sumi_editor::bindings());
         let bindings = commands::bindings(&state.keymap, cx);
@@ -74,6 +83,7 @@ pub fn run() -> ExitCode {
         cx.set_global(state);
         refresh_menus(cx);
         handle_launch(&request, cx);
+        cx.defer(offer_recovery);
         if let Some(primary) = primary {
             listen_for_launches(*primary, cx);
         }
@@ -85,6 +95,78 @@ pub fn run() -> ExitCode {
         .detach();
     });
     ExitCode::SUCCESS
+}
+
+/// After an abnormal exit, offers the drafts it left
+/// (`docs/design/workspace.md#draft-recovery`); recovered drafts open as
+/// unsaved untitled documents and never overwrite the original files.
+fn offer_recovery(cx: &mut App) {
+    let count = AppState::get(cx).pending_recovery.len();
+    let Some(target) = cx.windows().first().copied() else {
+        return;
+    };
+    if count == 0 {
+        return;
+    }
+    let _ = target.update(cx, |_, window, cx| {
+        let msg = t!("dialog.recover_title", count = count).to_string();
+        let detail = t!("dialog.recover_detail").to_string();
+        let yes = t!("dialog.recover").to_string();
+        let later = t!("dialog.later").to_string();
+        let answer = window.prompt(
+            PromptLevel::Info,
+            &msg,
+            Some(&detail),
+            &[yes.as_str(), later.as_str()],
+            cx,
+        );
+        cx.spawn(async move |cx| {
+            if matches!(answer.await, Ok(0)) {
+                cx.update(recover_drafts);
+            }
+        })
+        .detach();
+    });
+}
+
+fn recover_drafts(cx: &mut App) {
+    let sessions = cx.update_global::<AppState, _>(|s, _| {
+        let entries = std::mem::take(&mut s.pending_recovery);
+        let Some(drafts) = s.drafts.clone() else {
+            return Vec::new();
+        };
+        let now = s.now_ms();
+        entries
+            .iter()
+            .filter_map(|entry| {
+                let id = s.next_document_id();
+                let settings = crate::settings::edit_settings(&s.prefs);
+                drafts.recover(entry, id, settings, now).ok()
+            })
+            .map(|r| {
+                let mut session = r.session;
+                session
+                    .document_mut()
+                    .set_selection(sumi_document::Selection::caret(0));
+                session
+            })
+            .collect::<Vec<_>>()
+    });
+    // The first draft takes the blank startup window when it is untouched.
+    let pristine = AppState::get(cx)
+        .windows
+        .iter()
+        .find_map(|(h, v)| v.upgrade().map(|v| (*h, v)))
+        .filter(|(_, v)| v.read(cx).is_pristine(cx));
+    let mut sessions = sessions.into_iter();
+    if let (Some((handle, view)), Some(first)) = (pristine, sessions.next()) {
+        let _ = handle.update(cx, |_, window, cx| {
+            view.update(cx, |v, cx| v.replace_session(first, window, cx));
+        });
+    }
+    for session in sessions {
+        open_window(session, cx);
+    }
 }
 
 fn listen_for_launches(primary: sumi_host::PrimaryInstance, cx: &mut App) {
@@ -141,15 +223,11 @@ pub fn open_window(session: Session, cx: &mut App) {
         let view = cx.new(|cx| SumiWindow::new(session, window, cx));
         let weak = view.downgrade();
         window.on_window_should_close(cx, move |window, cx| {
+            // Every close goes through the close flow, which also settles
+            // the draft; it removes the window itself.
             weak.update(cx, |v, cx| {
-                if v.editor().read(cx).document().is_dirty()
-                    || v.editor().read(cx).has_composition()
-                {
-                    v.after_composition(window, cx, SumiWindow::request_close);
-                    false
-                } else {
-                    true
-                }
+                v.after_composition(window, cx, SumiWindow::request_close);
+                false
             })
             .unwrap_or(true)
         });
