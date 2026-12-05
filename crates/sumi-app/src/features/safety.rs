@@ -270,7 +270,7 @@ impl DocSafety {
         let msg = t!("dialog.external_changed").to_string();
         let detail = t!("dialog.external_detail").to_string();
         let yes = t!("dialog.reload").to_string();
-        let keep = t!("dialog.keep_current").to_string();
+        let keep = t!("dialog.cancel").to_string();
         let answer = window.prompt(
             PromptLevel::Warning,
             &msg,
