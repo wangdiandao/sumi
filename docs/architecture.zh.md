@@ -58,7 +58,8 @@ Sumi（墨）是一款基于 **Rust** 与 **GPUI（经由 GPUI Kit：`gpui-base`
 | HTML | `html5ever` | `0.40` | 原始 HTML 安全子集解析、粘贴 HTML 转 Markdown |
 | 导出排版 | `parley` + `fontique` | `0.14` | 导出与打印的无头文本排版与字体回退 |
 | PDF | `krilla` + `krilla-svg` | `0.8` | 可搜索文字、标题书签、元信息、SVG 公式与图表嵌入 |
-| 栅格 | `resvg` / `tiny-skia` / `image` | `0.50` / `0.12` / `0.25` | 图像导出、SVG 栅格化、图片解码与尺寸探测 |
+| 栅格 | `resvg` / `tiny-skia` / `image` | `0.47` / `0.12` / `0.25` | 图像导出、SVG 栅格化、图片解码与尺寸探测（采用 `0.47` 的理由：它是 `krilla-svg 0.8` 所依赖的 `resvg` / `usvg` 版本线，同一份解析后的 SVG 树同时供 PDF 与栅格输出使用） |
+| 字形轮廓 | `skrifa` | `0.49` | 栅格化导出排版时读取 `parley` 所选字体的字形轮廓，并为 PDF 计算可变字体轴值（理由：与 `fontique 0.14` 同一 `read-fonts` 版本线；`tiny-skia` 不提供文字渲染） |
 | 拼写检查 | `spellbook` + `whatlang` | `0.4` / `0.18` | Hunspell 兼容词典、按需下载词典、语言自动检测 |
 | 剪贴板 | GPUI 剪贴板 + `arboard` | `3.7` | 纯文本/图片走 GPUI；HTML 富文本格式走 `arboard` |
 | 单实例 | `interprocess` | `2.4` | 本地 socket / 命名管道转交启动参数 |
@@ -300,7 +301,7 @@ crates/sumi-app/src/
 | 公式与图表 | RaTeX、merman、`pulldown-latex` | 编号 / 引用 / 宏层、`flow` / `sequence` 原生移植 |
 | 代码高亮 | `syntect` + `two-face`、tree-sitter 语法 | 语言注册表与别名（[语言与别名](design/editing.zh.md#languages-aliases)） |
 | 搜索与文件 | `ignore`、`grep-searcher`、`fancy-regex`、`notify`、`trash`、`zip` | 预算控制、排序、容器读写 |
-| 导出 | `parley`、`fontique`、`krilla`、`resvg`、`tiny-skia`、`image`、`html5ever`、Pandoc | 分页排版、导出配置与 Pandoc native 生成 |
+| 导出 | `parley`、`fontique`、`krilla`、`resvg`、`tiny-skia`、`skrifa`、`image`、`html5ever`、Pandoc | 分页排版、导出配置与 Pandoc native 生成 |
 | 拼写 | `spellbook`、`whatlang` | 词典管理与用户词典 |
 | 平台集成 | `interprocess`、`arboard`、`directories`、`ureq`、`objc2` | 单实例转交、宿主能力合同、更新 |
 | 观测与国际化 | `tracing` 系列、`rust-i18n` | 日志脱敏 |
