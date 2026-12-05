@@ -64,7 +64,7 @@ Explicitly not adopted: `gpui-shell` (JavaScript extension runtime; a plugin mar
 | Clipboard | GPUI clipboard + `arboard` | `3.7` | Plain text/images through GPUI; the HTML rich-text flavor through `arboard` |
 | Single instance | `interprocess` | `2.4` | Forwarding launch arguments over a local socket / named pipe |
 | Settings | `serde` + `serde_json` + `jsonc-parser` | `1` / `1` / `0.34` | `conf.user.json` (comments allowed) and Preferences storage |
-| Networking | `ureq` (rustls) | `3.5` | Checking GitHub Releases for updates, downloading installers, downloading spelling dictionaries and upload tools |
+| Networking | `ureq` (rustls) | `3.5` | Checking GitHub Releases for updates, downloading installers, downloading spelling dictionaries and upload tools; loading remote images in documents in the editor (`sumi-editor`, [Network and privacy](design/quality.md#network-privacy)) |
 | MathML | `pulldown-latex` | `0.8` | TeX → MathML conversion for "Copy as MathML" ([A17](#a17)) |
 | macOS platform bridge | `objc2` / `objc2-foundation` | `0.6` / `0.3` | macOS capabilities GPUI does not provide, such as system file versions (NSFileVersion) ([A18](#a18)) |
 | Hashing and atomic writes | `sha2` / `tempfile` / `directories` | `0.11` / `3` / `6` | Disk-baseline hashes, installer verification, same-directory temporary file + atomic replace, user data directory |

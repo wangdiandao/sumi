@@ -4,20 +4,29 @@
 //! The editor never reads or writes files and never touches settings
 //! storage: it receives a document session, effective settings and a theme
 //! snapshot, routes input to `sumi-document` commands and presents the result.
+//! Derived content (math, diagrams, code highlighting, the HTML safe subset,
+//! images) is produced by `sumi-render` off the editing thread and drawn here
+//! (`docs/architecture.md#rendering-pipeline`).
 
+mod derived;
 mod editor;
+mod html_inline;
 pub mod model;
+mod preview;
 pub mod projection;
 pub mod render;
 pub mod search;
 
+pub use derived::{DerivedStats, RenderSettings};
 pub use editor::{
-    Backspace, CONTEXT, Copy, Cut, Delete, DocumentHost, Editor, EditorEvent, EditorStyle, Indent,
-    Mode, MoveDocEnd, MoveDocStart, MoveDown, MoveLeft, MoveLineEnd, MoveLineStart, MoveRight,
-    MoveUp, MoveWordLeft, MoveWordRight, Newline, Outdent, Paste, PrimaryNewline, Redo, SelectAll,
-    SelectDocEnd, SelectDocStart, SelectDown, SelectLeft, SelectLineEnd, SelectLineStart,
-    SelectRight, SelectUp, SelectWordLeft, SelectWordRight, SoftNewline, Undo, bindings,
+    Backspace, CONTEXT, Copy, Cut, Delete, DerivedInfo, DerivedKind, DocumentHost, Editor,
+    EditorEvent, EditorStyle, Indent, Mode, MoveDocEnd, MoveDocStart, MoveDown, MoveLeft,
+    MoveLineEnd, MoveLineStart, MoveRight, MoveUp, MoveWordLeft, MoveWordRight, Newline, Outdent,
+    Paste, PrimaryNewline, Redo, SelectAll, SelectDocEnd, SelectDocStart, SelectDown, SelectLeft,
+    SelectLineEnd, SelectLineStart, SelectRight, SelectUp, SelectWordLeft, SelectWordRight,
+    SoftNewline, Undo, bindings,
 };
+pub use preview::EditorLabels;
 
 /// Stable element identity of the root block at `ix`: its first leaf's node
 /// identity, so unchanged blocks keep their view state across edits.

@@ -10,8 +10,31 @@ use crate::projection::{LeafProjection, Piece, Style, project, touches};
 use std::collections::BTreeMap;
 use std::ops::Range;
 use sumi_document::Document;
+use sumi_render::code::{DiagramKind, FenceKind, FenceOptions, classify_fence};
+use sumi_render::diagram::DiagramLanguage;
 use sumi_syntax::{Align, BlockKind, CalloutKind, InlineToken, block_inlines};
 use sumi_text::ScalarIndex;
+
+/// What a derived block is rendered as (`docs/design/rendering.md`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Derived {
+    /// Block math (`$$`, `\[…\]`, or a `math` fence when enabled).
+    Math,
+    /// A diagram fence (when diagrams are enabled).
+    Diagram(DiagramLanguage),
+    /// A raw HTML block.
+    Html,
+}
+
+/// How the model presents derived content.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ModelOptions {
+    /// Which fences leave the code renderer.
+    pub fence: FenceOptions,
+    /// Collapsed images and inline math become objects, and math, diagram
+    /// and HTML blocks are drawn by their renderers.
+    pub objects: bool,
+}
 
 /// Presentation of a text leaf.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,6 +83,16 @@ pub enum VBlock {
     },
     /// Thematic break.
     Rule,
+    /// A block drawn by a derived renderer. Its source is the leaf `key`
+    /// (shown as code while `source` is set: the selection is inside).
+    Rendered {
+        /// Leaf key of the source (the block's node identity).
+        key: u64,
+        /// Renderer.
+        derived: Derived,
+        /// The selection is inside: show the source above the preview.
+        source: bool,
+    },
 }
 
 /// A leaf entry: its projection and presentation.
@@ -107,6 +140,18 @@ impl ViewModel {
         caret: usize,
         composition: Option<&Composition>,
     ) -> Self {
+        Self::build_with(doc, expansion, caret, composition, ModelOptions::default())
+    }
+
+    /// Like [`Self::build`], with derived presentation options.
+    #[must_use]
+    pub fn build_with(
+        doc: &Document,
+        expansion: Option<(usize, usize)>,
+        caret: usize,
+        composition: Option<&Composition>,
+        options: ModelOptions,
+    ) -> Self {
         let text = doc.text();
         let index = ScalarIndex::new(text);
         let tree = doc.tree();
@@ -116,6 +161,7 @@ impl ViewModel {
             index: &index,
             model: ViewModel::default(),
             expansion,
+            options,
         };
         let mut blocks = Vec::new();
         for &root in tree.roots() {
@@ -232,6 +278,7 @@ impl ViewModel {
                 linear: true,
                 style: Style::default(),
                 link: None,
+                object: None,
             }],
             doc_range: caret..caret,
         };
@@ -316,12 +363,13 @@ fn composition_piece(at: usize, len: usize, caret: usize) -> Piece {
             ..Style::default()
         },
         link: None,
+        object: None,
     }
 }
 
 pub(crate) fn first_key(b: &VBlock) -> Option<u64> {
     match b {
-        VBlock::Leaf { key, .. } => Some(*key),
+        VBlock::Leaf { key, .. } | VBlock::Rendered { key, .. } => Some(*key),
         VBlock::Quote(c) | VBlock::Callout(_, c) => c.iter().find_map(first_key),
         VBlock::List { items, .. } => items.iter().flat_map(|(_, c)| c).find_map(first_key),
         VBlock::Table { rows, .. } => rows.first().and_then(|r| r.first()).copied(),
@@ -334,9 +382,43 @@ struct Build<'a> {
     index: &'a ScalarIndex<'a>,
     model: ViewModel,
     expansion: Option<(usize, usize)>,
+    options: ModelOptions,
 }
 
 impl Build<'_> {
+    /// Whether the selection driving expansion touches `range`.
+    fn selected(&self, range: &Range<usize>) -> bool {
+        self.expansion
+            .is_some_and(|(a, b)| a <= range.end && range.start <= b)
+    }
+
+    /// A derived block: its source leaf, shown while selected.
+    fn rendered(&mut self, idx: usize, derived: Derived, lang: Option<&str>) -> VBlock {
+        let block = self.doc.tree().block(idx).clone();
+        let kind = LeafKind::Code {
+            lang: lang.map(str::to_owned),
+        };
+        let lines = if block.lines.is_empty() {
+            let at = if block.marker.is_empty() {
+                block.range.start
+            } else {
+                block.marker.end
+            };
+            vec![at..at]
+        } else {
+            block.lines.clone()
+        };
+        let key = self.leaf(idx, kind.clone(), &[], &lines);
+        if !self.options.objects {
+            return VBlock::Leaf { key, kind };
+        }
+        VBlock::Rendered {
+            key,
+            derived,
+            source: self.selected(&block.range),
+        }
+    }
+
     fn leaf(
         &mut self,
         idx: usize,
@@ -350,7 +432,13 @@ impl Build<'_> {
             .expansion
             .filter(|&(a, b)| a <= range.end && range.start <= b);
         let expanded = move |t: &InlineToken| exp.is_some_and(|(a, b)| touches(t, a, b));
-        let projection = project(self.doc.indexed(), lines, tokens, &expanded);
+        let projection = project(
+            self.doc.indexed(),
+            lines,
+            tokens,
+            &expanded,
+            self.options.objects,
+        );
         self.model.order.push(key);
         self.model.leaves.insert(
             key,
@@ -397,17 +485,36 @@ impl Build<'_> {
                 VBlock::Leaf { key, kind }
             }
             BlockKind::CodeFence { .. } | BlockKind::IndentedCode => {
-                let lang = if block.aux.is_empty() {
-                    None
+                let info = if block.aux.is_empty() {
+                    String::new()
                 } else {
-                    let info = self
-                        .doc
+                    self.doc
                         .indexed()
                         .slice(block.aux.clone())
                         .trim()
-                        .to_owned();
-                    info.split_whitespace().next().map(str::to_owned)
+                        .to_owned()
                 };
+                let lang = info.split_whitespace().next().map(str::to_owned);
+                if matches!(block.kind, BlockKind::CodeFence { .. }) {
+                    match classify_fence(&info, self.options.fence) {
+                        FenceKind::Diagram(kind) => {
+                            let language = match kind {
+                                DiagramKind::Mermaid => DiagramLanguage::Mermaid,
+                                DiagramKind::Sequence => DiagramLanguage::Sequence,
+                                DiagramKind::Flow => DiagramLanguage::Flow,
+                            };
+                            return Some(self.rendered(
+                                idx,
+                                Derived::Diagram(language),
+                                lang.as_deref(),
+                            ));
+                        }
+                        FenceKind::Math => {
+                            return Some(self.rendered(idx, Derived::Math, Some("latex")));
+                        }
+                        FenceKind::Code(_) => {}
+                    }
+                }
                 let kind = code(lang);
                 let lines = if block.lines.is_empty() {
                     let at = block.marker.end;
@@ -418,13 +525,10 @@ impl Build<'_> {
                 let key = self.leaf(idx, kind.clone(), &[], &lines);
                 VBlock::Leaf { key, kind }
             }
-            BlockKind::MathBlock { .. }
-            | BlockKind::HtmlBlock
-            | BlockKind::FrontMatter
-            | BlockKind::LinkRefDef => {
+            BlockKind::MathBlock { .. } => self.rendered(idx, Derived::Math, Some("latex")),
+            BlockKind::HtmlBlock => self.rendered(idx, Derived::Html, Some("html")),
+            BlockKind::FrontMatter | BlockKind::LinkRefDef => {
                 let lang = match block.kind {
-                    BlockKind::MathBlock { .. } => Some("latex"),
-                    BlockKind::HtmlBlock => Some("html"),
                     BlockKind::FrontMatter => Some("yaml"),
                     _ => None,
                 };
@@ -572,5 +676,59 @@ mod tests {
         assert_eq!(r.len(), 2);
         assert_eq!(r[0].1, 1..2);
         assert_eq!(r[1].1, 0..1);
+    }
+
+    #[test]
+    fn derived_blocks_show_their_source_while_selected() {
+        let d = doc("p\n\n$$\nx\n$$\n\n```mermaid\ngraph TD\n```\n\n<div>h</div>\n");
+        let opts = ModelOptions {
+            fence: FenceOptions {
+                diagrams: true,
+                code_math: false,
+            },
+            objects: true,
+        };
+        let m = ViewModel::build_with(&d, Some((0, 0)), 0, None, opts);
+        let rendered: Vec<_> = m
+            .blocks
+            .iter()
+            .filter_map(|b| match b {
+                VBlock::Rendered {
+                    derived, source, ..
+                } => Some((*derived, *source)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            rendered,
+            [
+                (Derived::Math, false),
+                (Derived::Diagram(DiagramLanguage::Mermaid), false),
+                (Derived::Html, false)
+            ]
+        );
+        // The TeX stays a leaf, so the caret can enter it.
+        assert_eq!(texts(&m), ["p", "x", "graph TD", "<div>h</div>"]);
+        let m = ViewModel::build_with(&d, Some((5, 5)), 5, None, opts);
+        assert!(matches!(
+            m.blocks[1],
+            VBlock::Rendered {
+                derived: Derived::Math,
+                source: true,
+                ..
+            }
+        ));
+        // Without diagrams the fence stays code.
+        let m = ViewModel::build_with(
+            &d,
+            None,
+            0,
+            None,
+            ModelOptions {
+                objects: true,
+                ..ModelOptions::default()
+            },
+        );
+        assert!(matches!(m.blocks[2], VBlock::Leaf { .. }));
     }
 }

@@ -12,6 +12,9 @@ publish.workspace = true
 sumi-text.workspace = true
 sumi-syntax.workspace = true
 sumi-document.workspace = true
+sumi-render.workspace = true
+sumi-config.workspace = true
+ureq.workspace = true
 gpui-kit = { workspace = true, features = ["tree-sitter-markdown", "tree-sitter-markdown-inline"] }
 
 [dev-dependencies]

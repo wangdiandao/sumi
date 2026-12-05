@@ -118,6 +118,8 @@ const VIEW: &[&str] = &[
     "view.file_tree",
     "view.search",
     "-",
+    "view.switch_documents",
+    "-",
     "view.source_mode",
     "-",
     "view.status_bar",
