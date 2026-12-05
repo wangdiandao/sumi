@@ -28,12 +28,17 @@
 //!   drafts left by an abnormal exit reopen as unsaved untitled documents.
 //! - **Temporary resources** ([`TempRegistry`]): manifest-based cleanup.
 //!
+//! - **Portable containers** ([`ContainerIo`], [`Persistence::with_containers`]):
+//!   `.textbundle` / `.textpack` documents whose path is the container and
+//!   whose text is the body member.
+//!
 //! Timers, idle callbacks and file watching belong to the application,
 //! which feeds events into these APIs. Everything here is headless.
 
 mod autosave;
 mod baseline;
 mod close;
+mod container;
 mod drafts;
 mod error;
 mod external;
@@ -49,6 +54,10 @@ pub use baseline::{ContentHash, DiskBaseline, DiskStatus, check_disk};
 pub use close::{
     CloseAction, CloseDecision, QuitFlow, QuitStep, SaveChoice, WindowClose, close_action,
     close_decision, last_window_close_quits, settle_draft,
+};
+pub use container::{
+    ContainerBinding, ContainerError, ContainerFormat, ContainerIo, ContainerSupport, UnpackedPack,
+    referenced_attachments,
 };
 pub use drafts::{
     DRAFT_MANIFEST_FILE, DraftClock, DraftEntry, DraftMeta, DraftScroll, DraftStartup, DraftStatus,

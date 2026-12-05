@@ -34,6 +34,7 @@
     "lineHeight": 1.6,
     "codeFontSize": 0.9,
     "bodyAlign": "left",
+    "rootFontSizeBreakpoints": [],
     "headings": {
       "h1": { "size": 2.25, "weight": 700, "align": "left", "italic": false, "divider": "full" },
       "h2": { "size": 1.75, "weight": 700, "align": "left", "italic": false, "divider": "full" },

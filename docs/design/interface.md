@@ -176,14 +176,14 @@ No concrete color values are specified, only roles and relative relationships: b
 | Clean | 860 by default; 1024 when W≥1400; 1200 when W≥1800 | White background, blue links; bold left-aligned headings with thin dividers under H1/H2; paragraph line height about 1.6 |
 | Midnight | 914 by default; 1024 when W≥1400; 1200 when W≥1800 | Dark gray background, light text; mixed heading weights (some levels bold), left-aligned |
 | Paper | 40em (about 640) by default; 914 when W≥1400 | Beige paper background, dark serif body; H1 in regular weight with a divider below; blockquotes in italics with a left rule |
-| Folio | 960 by default; 1100 when W≥1400 | Near-white background, justified body, larger root font size; H1–H3 centered in regular weight, H3 italic, a short centered rule under H2 |
+| Folio | 960 by default; 1100 when W≥1400 | Near-white background, justified body ([A22](../architecture.md#a22): left-aligned in the editor), larger root font size; H1–H3 centered in regular weight, H3 italic, a short centered rule under H2 |
 | Journal | 914 by default; 1100 when W≥1400; 1200 when W≥1700 | White background, purple-toned links; smaller root font size; bold Lato headings left-aligned, heading and body sizes step up at the 768 and 1024 width breakpoints |
 
 - Breakpoints use the window width W, not the remaining body width; the final content box still cannot exceed the available width.
 - Block style rules shared by the themes: blockquotes have a left rule, code blocks have a light background and padding, tables have grid lines, horizontal rules are thin lines; concrete values are decided by the theme.
 - When the user sets a custom font size, the body scales proportionally from the theme's root font size; interface controls do not grow with it.
 
-> **Stack adaptation (A1):** The five built-in themes are defined as JSON theme files `themes/<theme-id>.json` containing interface color tokens plus body typography/layout tokens (fonts, root font size, maximum-width breakpoints by window width, block styles); relative units such as `em` are resolved against the theme's root font size. See [system architecture · A1](../architecture.md#a1).
+> **Stack adaptation (A1):** The five built-in themes are defined as JSON theme files `themes/<theme-id>.json` containing interface color tokens plus body typography/layout tokens (fonts, root font size and root-font-size breakpoints by window width, maximum-width breakpoints by window width, block styles); relative units such as `em` are resolved against the theme's root font size at the current window width. See [system architecture · A1](../architecture.md#a1).
 
 <a id="style-precedence"></a>
 

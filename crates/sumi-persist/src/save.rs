@@ -17,6 +17,9 @@
 //! synchronously.
 
 use crate::baseline::{DiskBaseline, DiskStatus, check_disk};
+use crate::container::{
+    ContainerBinding, ContainerFormat, ContainerSupport, referenced_attachments,
+};
 use crate::error::PersistError;
 use crate::fs::{FileSystem, StdFs};
 use crate::load::{FileInfo, LoadOptions, LoadWarning, LoadedFile, line_ending, load_file};
@@ -33,6 +36,7 @@ pub struct Session {
     pub(crate) document: Document,
     pub(crate) baseline: Option<DiskBaseline>,
     pub(crate) read_only_on_disk: bool,
+    pub(crate) container: Option<ContainerBinding>,
 }
 
 impl Session {
@@ -48,6 +52,7 @@ impl Session {
             ),
             baseline: None,
             read_only_on_disk: false,
+            container: None,
         }
     }
 
@@ -60,6 +65,7 @@ impl Session {
             document,
             baseline: Some(loaded.baseline),
             read_only_on_disk: loaded.info.read_only,
+            container: None,
         }
     }
 
@@ -97,15 +103,29 @@ impl Session {
     /// first; a document still composing fails with
     /// [`PersistError::BarrierPending`]. Rendering state is never waited for
     /// (`docs/design/document.md#content-ready-barriers`).
+    ///
+    /// Saving a container to its own path writes the body member and the
+    /// container ([`ContainerBinding`]).
     pub fn prepare_save(&self, target: Option<PathBuf>) -> Result<SaveJob, PersistError> {
+        let own = self.document.path();
         let target = match target {
             Some(target) => target,
-            None => self.document.path().cloned().ok_or(PersistError::NoPath)?,
+            None => own.cloned().ok_or(PersistError::NoPath)?,
         };
+        let container = self
+            .container
+            .as_ref()
+            .filter(|_| own == Some(&target))
+            .cloned();
         if self.document.is_composing() {
             return Err(PersistError::BarrierPending);
         }
         let snapshot = self.document.begin_save()?;
+        let references = if container.is_some() {
+            referenced_attachments(&self.document)
+        } else {
+            Vec::new()
+        };
         Ok(SaveJob {
             document: self.document.id(),
             epoch: self.document.epoch(),
@@ -113,12 +133,15 @@ impl Session {
             target,
             bytes: snapshot.bytes,
             fingerprint: snapshot.fingerprint,
+            container,
+            references,
         })
     }
 
     /// Records a successful write (step 3 of the save): clears the unsaved
     /// marker unless the document changed since the snapshot, and adopts the
-    /// written path and baseline.
+    /// written path, baseline and container binding (a Save As to an
+    /// ordinary file leaves the container).
     pub fn complete_save(&mut self, receipt: SaveReceipt) -> Result<(), PersistError> {
         if receipt.document != self.document.id() || receipt.epoch != self.document.epoch() {
             return Err(PersistError::StaleJob);
@@ -127,6 +150,7 @@ impl Session {
         self.document.finish_save(receipt.fingerprint);
         self.baseline = Some(receipt.baseline);
         self.read_only_on_disk = false;
+        self.container = receipt.container;
         Ok(())
     }
 }
@@ -162,6 +186,10 @@ pub struct SaveJob {
     pub target: PathBuf,
     bytes: Vec<u8>,
     fingerprint: Fingerprint,
+    /// Container written by this job (the target is the container path).
+    pub(crate) container: Option<ContainerBinding>,
+    /// Relative attachment targets of the body (container saves only).
+    pub(crate) references: Vec<PathBuf>,
 }
 
 impl SaveJob {
@@ -183,16 +211,19 @@ pub struct SaveReceipt {
     pub revision: u64,
     /// Path written.
     pub path: PathBuf,
-    /// Baseline of the written bytes.
+    /// Baseline of the written bytes (the body member of a `.textbundle`,
+    /// the archive of a `.textpack`).
     pub baseline: DiskBaseline,
-    fingerprint: Fingerprint,
+    pub(crate) fingerprint: Fingerprint,
+    pub(crate) container: Option<ContainerBinding>,
 }
 
 /// Open / save entry point over a [`FileSystem`].
 #[derive(Debug, Default)]
 pub struct Persistence<F = StdFs> {
-    fs: F,
+    pub(crate) fs: F,
     locks: PathLocks,
+    pub(crate) containers: Option<ContainerSupport>,
 }
 
 impl Persistence<StdFs> {
@@ -209,6 +240,7 @@ impl<F: FileSystem> Persistence<F> {
         Self {
             fs,
             locks: PathLocks::default(),
+            containers: None,
         }
     }
 
@@ -224,6 +256,10 @@ impl<F: FileSystem> Persistence<F> {
 
     /// "File → Open" / "Reopen with Encoding": a clean session plus any
     /// load warnings (large file, malformed bytes).
+    ///
+    /// With containers enabled, a `.textbundle` directory or `.textpack`
+    /// file opens as one document: the path is the container, the text is
+    /// its body member.
     pub fn open(
         &self,
         id: DocumentId,
@@ -231,6 +267,9 @@ impl<F: FileSystem> Persistence<F> {
         options: &LoadOptions,
         settings: EditSettings,
     ) -> Result<(Session, Vec<LoadWarning>), PersistError> {
+        if let Some(format) = self.container_format(path) {
+            return self.open_container(id, path, format, options, settings);
+        }
         let mut loaded = self.load(path, options)?;
         let warnings = std::mem::take(&mut loaded.warnings);
         Ok((Session::from_loaded(id, loaded, settings), warnings))
@@ -248,9 +287,25 @@ impl<F: FileSystem> Persistence<F> {
     /// "File → Save As" to a path confirmed by the save dialog (which has
     /// already asked about overwriting). The file format is kept; the old
     /// file is left untouched; the session moves to the new path.
+    ///
+    /// With containers enabled, a `.textbundle` / `.textpack` target becomes
+    /// a container: a new one is created (an existing one keeps its other
+    /// members) and the relative attachments the body references are copied
+    /// from the current [`Session::resource_root`].
     pub fn save_as(&self, session: &mut Session, path: &Path) -> Result<(), PersistError> {
         let target = self.resolve_target(path)?;
-        let job = session.prepare_save(Some(target))?;
+        let mut job = session.prepare_save(Some(target.clone()))?;
+        if job.container.is_none()
+            && let Some(format) = self.target_container_format(&target)
+        {
+            job.references = referenced_attachments(session.document());
+            job.container = Some(self.prepare_container_target(
+                session.resource_root(),
+                &job.references,
+                &target,
+                format,
+            )?);
+        }
         let receipt = self.write(&job)?;
         session.complete_save(receipt)
     }
@@ -303,11 +358,14 @@ impl<F: FileSystem> Persistence<F> {
         self.write_inner(job, Some(expected))
     }
 
-    fn write_inner(
+    pub(crate) fn write_inner(
         &self,
         job: &SaveJob,
         expected: Option<&DiskBaseline>,
     ) -> Result<SaveReceipt, PersistError> {
+        if let Some(binding) = &job.container {
+            return self.write_container(job, binding, expected);
+        }
         let target = job.target.as_path();
         let _guard = self.locks.lock(target);
         let (Some(dir), Some(name)) = (target.parent(), target.file_name()) else {
@@ -383,16 +441,29 @@ impl<F: FileSystem> Persistence<F> {
             path: target.to_path_buf(),
             baseline: DiskBaseline::new(&job.bytes, stat.as_ref()),
             fingerprint: job.fingerprint,
+            container: None,
         })
     }
 
     /// Compares the session's file on disk with its baseline (content hash,
     /// never the timestamp alone). Untitled sessions report `None`.
+    ///
+    /// A `.textbundle` compares its body member; a `.textpack` does not take
+    /// part in external-modification detection and always reports
+    /// [`DiskStatus::Unchanged`].
     pub fn check_disk(&self, session: &Session) -> Result<Option<DiskStatus>, PersistError> {
-        match (session.document.path(), session.baseline.as_ref()) {
-            (Some(path), Some(baseline)) => check_disk(&self.fs, path, baseline).map(Some),
-            _ => Ok(None),
+        let (Some(path), Some(baseline)) = (session.text_source(), session.baseline.as_ref())
+        else {
+            return Ok(None);
+        };
+        if session
+            .container
+            .as_ref()
+            .is_some_and(|c| c.format() == ContainerFormat::TextPack)
+        {
+            return Ok(Some(DiskStatus::Unchanged));
         }
+        check_disk(&self.fs, path, baseline).map(Some)
     }
 }
 
