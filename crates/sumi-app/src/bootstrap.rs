@@ -17,18 +17,20 @@ use sumi_persist::{LoadOptions, Session};
 use sumi_theme::ThemeRegistry;
 use sumi_workspace::{PathCase, RecentItems};
 
-fn load_preferences(dirs: Option<&AppDirs>) -> Preferences {
+/// Loads Preferences; `true` marks the first launch, when no Preferences
+/// file existed yet (it is written now).
+fn load_preferences(dirs: Option<&AppDirs>) -> (Preferences, bool) {
     let Some(dirs) = dirs else {
-        return sumi_config::first_install();
+        return (sumi_config::first_install(), false);
     };
     match std::fs::read_to_string(dirs.preferences()) {
-        Ok(text) => sumi_config::load_preferences(&text).0,
+        Ok(text) => (sumi_config::load_preferences(&text).0, false),
         Err(_) => {
             let prefs = sumi_config::first_install();
             if std::fs::create_dir_all(dirs.root()).is_ok() {
                 let _ = std::fs::write(dirs.preferences(), sumi_config::save_preferences(&prefs));
             }
-            prefs
+            (prefs, true)
         }
     }
 }
@@ -47,7 +49,7 @@ pub fn run() -> ExitCode {
     };
 
     let dirs = AppDirs::system();
-    let prefs = load_preferences(dirs.as_ref());
+    let (prefs, first_launch) = load_preferences(dirs.as_ref());
     rust_i18n::set_locale(crate::settings::ui_locale(&prefs));
     let advanced = dirs
         .as_ref()
@@ -100,6 +102,12 @@ pub fn run() -> ExitCode {
             refresh_menus(cx);
             handle_launch(&request, cx);
             cx.defer(offer_recovery);
+            // The welcome page after the first installation
+            // (`docs/design/product.md#welcome-page`).
+            if first_launch {
+                cx.defer(crate::features::welcome::page::open);
+            }
+            crate::features::welcome::updates::start(cx);
             if let Some(primary) = primary {
                 listen_for_launches(*primary, cx);
             }
@@ -273,7 +281,8 @@ pub fn open_untitled(cx: &mut App) {
     open_window(session, cx);
 }
 
-fn window_with_path(path: &Path, cx: &mut App) -> Option<AnyWindowHandle> {
+/// The window showing `path`, if any.
+pub(crate) fn window_with_path(path: &Path, cx: &mut App) -> Option<AnyWindowHandle> {
     let canonical = std::fs::canonicalize(path).ok();
     let windows = AppState::get(cx).windows.clone();
     windows.into_iter().find_map(|(handle, view)| {

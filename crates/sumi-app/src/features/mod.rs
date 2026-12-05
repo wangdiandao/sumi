@@ -1,9 +1,11 @@
 //! Feature slices; each owns its entities and local state.
 
 pub mod find_bar;
+pub mod help;
 pub mod quick_open;
 pub mod safety;
 pub mod sidebar;
 pub mod status_bar;
+pub mod welcome;
 pub mod workspace;
 pub mod workspace_search;
