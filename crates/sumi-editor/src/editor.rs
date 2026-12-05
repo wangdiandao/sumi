@@ -3,23 +3,32 @@
 //! platform input handler (IME, A16) and switches between Live Preview and
 //! Source Code Mode (`docs/design/editing.md`).
 
-use crate::model::{Composition, LeafKind, VBlock, ViewModel};
-use crate::render::{MarkColors, Rendered, render_model};
+use crate::derived::{
+    DerivedStats, DerivedStore, Presentation, RenderEnv, RenderSettings, code_digest,
+};
+use crate::model::{Composition, Derived, LeafKind, ModelOptions, VBlock, ViewModel};
+use crate::preview::{BlockBounds, EditorLabels, PreviewTheme, decode_image};
+use crate::render::{DerivedCx, MarkColors, Rendered, render_model_with};
 use crate::search::{SearchCorpus, SearchScope};
 use gpui_kit::base::text::TextViewStyle;
 use gpui_kit::base::text::editor_host::{
-    BlockNode, FlowPosition, LeafGeometry, RenderContext, collect_leaf_geometry,
+    BlockNode, CodeBlock, FlowPosition, LeafGeometry, RenderContext, collect_leaf_geometry,
 };
+use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::highlighter::HighlightTheme;
 use gpui_kit::component::input::{Editor as CodeEditor, EditorState, InputEvent};
 use gpui_kit::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use sumi_document::{
     Command, Document, EditRequest, Origin, Outcome, Selection, TextEdit, execute, minimal_diff,
 };
+use sumi_render::diagram::DiagramOptions;
+use sumi_render::math::MathRenderOptions;
 
 /// Key context of the editing surface.
 pub const CONTEXT: &str = "SumiEditor";
@@ -188,6 +197,14 @@ pub struct EditorStyle {
     pub highlight: Hsla,
     /// Background of document find matches.
     pub find_match: Hsla,
+    /// Error color of render diagnostics.
+    pub error: Hsla,
+    /// Code highlighting colors (the gpui-component highlight theme).
+    pub syntax: Arc<HighlightTheme>,
+    /// Diagram theme tokens (`docs/design/rendering.md#layout-theme`).
+    pub diagram: DiagramOptions,
+    /// Localized preview strings.
+    pub labels: EditorLabels,
 }
 
 impl std::fmt::Debug for EditorStyle {
@@ -205,12 +222,20 @@ impl EditorStyle {
     pub fn from_app(cx: &App) -> Self {
         let theme = gpui_kit::base::Theme::global(cx);
         let text = TextViewStyle::from_theme(&theme);
+        let ui = cx.theme();
         Self {
             caret: text.foreground(),
             selection: text.selection(),
             muted: text.muted_foreground(),
             highlight: hsla(0.14, 0.95, 0.55, 0.35),
             find_match: hsla(0.08, 0.95, 0.55, 0.35),
+            error: ui.danger,
+            syntax: ui.highlight_theme.clone(),
+            diagram: DiagramOptions {
+                dark: text.is_dark(),
+                ..DiagramOptions::default()
+            },
+            labels: EditorLabels::default(),
             font_size: px(16.),
             font_family: None,
             short_rules: [false; 6],
@@ -230,6 +255,100 @@ struct CacheKey {
     expansion: Option<(usize, usize)>,
     caret: usize,
     composition: Option<Composition>,
+    /// Derived results committed so far (async renders).
+    generation: u64,
+}
+
+/// Kind of a derived block in [`Editor::derived_view`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DerivedKind {
+    /// Block math.
+    Math,
+    /// A diagram.
+    Diagram,
+    /// An HTML block.
+    Html,
+    /// A highlighted code block.
+    Code,
+    /// An inline formula.
+    InlineMath,
+}
+
+/// State of one derived block (see [`Editor::derived_view`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)]
+pub struct DerivedInfo {
+    /// Leaf key (node identity) of the block's source.
+    pub key: u64,
+    /// Kind.
+    pub kind: DerivedKind,
+    /// The source is shown for editing (the selection is inside).
+    pub source_shown: bool,
+    /// A rendered image (math or diagram) is available.
+    pub image: bool,
+    /// The current revision is still rendering.
+    pub pending: bool,
+    /// The current revision has diagnostics.
+    pub error: bool,
+    /// Highlighted runs (code blocks).
+    pub runs: usize,
+}
+
+fn render_env(style: &EditorStyle) -> RenderEnv {
+    let c = Rgba::from(style.text.foreground());
+    RenderEnv {
+        math: MathRenderOptions {
+            font_size: f32::from(style.font_size),
+            color: [c.r, c.g, c.b, c.a],
+        },
+        diagram: style.diagram.clone(),
+    }
+}
+
+fn preview_theme(style: &EditorStyle) -> PreviewTheme {
+    PreviewTheme {
+        foreground: style.text.foreground(),
+        muted: style.muted,
+        error: style.error,
+        border: style.text.border(),
+        code_background: style.text.code_background(),
+        link: style.text.link(),
+        font_size: style.font_size,
+        labels: style.labels.clone(),
+    }
+}
+
+/// Highlight styles of a code block from the committed (or, while
+/// re-highlighting, the last) tokens; positions are re-validated against the
+/// current code. Unknown languages stay unhighlighted.
+fn code_styles(
+    styles: &crate::derived::CodeStyles,
+    syntax: &HighlightTheme,
+    lang: Option<&str>,
+    code: &str,
+) -> Vec<(Range<usize>, HighlightStyle)> {
+    let Some(language) = lang.and_then(sumi_render::code::find_language) else {
+        return Vec::new();
+    };
+    let Some(p) = styles
+        .read()
+        .ok()
+        .and_then(|m| m.get(&code_digest(language, code)).cloned())
+    else {
+        return Vec::new();
+    };
+    let Presentation::Code(spans) = &*p else {
+        return Vec::new();
+    };
+    spans
+        .iter()
+        .filter(|s| {
+            s.byte_range.end <= code.len()
+                && code.is_char_boundary(s.byte_range.start)
+                && code.is_char_boundary(s.byte_range.end)
+        })
+        .filter_map(|s| syntax.style(s.key).map(|st| (s.byte_range.clone(), st)))
+        .collect()
 }
 
 type Geometry = Rc<RefCell<HashMap<u64, LeafGeometry>>>;
@@ -303,6 +422,18 @@ pub struct Editor {
     ending_composition: bool,
     /// Document find matches to highlight (sorted document ranges).
     find_ranges: Rc<Vec<Range<usize>>>,
+    /// Derived rendering: tasks, cache and committed results.
+    derived: DerivedStore,
+    /// Bounds of rendered blocks whose source is hidden (hit-testing).
+    block_bounds: BlockBounds,
+    /// Render context with the code highlighter, image resolver and
+    /// derived-node renderers; rebuilt when the style changes.
+    base_rcx: Option<RenderContext>,
+    preview_theme: Arc<PreviewTheme>,
+    executor: BackgroundExecutor,
+    clock_origin: Instant,
+    /// Pending scheduler wake-up.
+    wake: Option<(Duration, Task<()>)>,
 }
 
 impl std::fmt::Debug for Editor {
@@ -330,7 +461,11 @@ impl Editor {
     pub fn new(host: impl DocumentHost, style: EditorStyle, cx: &mut Context<'_, Self>) -> Self {
         let doc = Host(Box::new(host));
         let caret = doc.selection().focus;
+        let derived = DerivedStore::new(doc.id(), render_env(&style));
+        let executor = cx.background_executor().clone();
+        let clock_origin = executor.now();
         Self {
+            preview_theme: Arc::new(preview_theme(&style)),
             doc,
             focus: cx.focus_handle(),
             started: Instant::now(),
@@ -350,6 +485,12 @@ impl Editor {
             drag_anchor: None,
             ending_composition: false,
             find_ranges: Rc::default(),
+            derived,
+            block_bounds: BlockBounds::default(),
+            base_rcx: None,
+            executor,
+            clock_origin,
+            wake: None,
         }
     }
 
@@ -379,9 +520,124 @@ impl Editor {
 
     /// Replaces the theme snapshot.
     pub fn set_style(&mut self, style: EditorStyle, cx: &mut Context<'_, Self>) {
+        self.derived.set_env(render_env(&style));
+        self.preview_theme = Arc::new(preview_theme(&style));
         self.style = style;
         self.cache = None;
+        self.base_rcx = None;
         cx.notify();
+    }
+
+    /// Replaces the rendering settings from Preferences (diagrams, math
+    /// fences, numbering).
+    pub fn set_render_settings(&mut self, settings: RenderSettings, cx: &mut Context<'_, Self>) {
+        if settings != self.derived.settings() {
+            self.derived.set_settings(settings);
+            self.cache = None;
+            cx.notify();
+        }
+    }
+
+    /// Counters of the derived-rendering tasks (diagnostics and tests).
+    #[must_use]
+    pub fn derived_stats(&self) -> DerivedStats {
+        self.derived.stats()
+    }
+
+    /// Brings derived rendering up to the current revision now: collects the
+    /// sources and starts due tasks without waiting for the next frame.
+    pub fn flush_derived(&mut self, cx: &mut Context<'_, Self>) {
+        if self.mode == Mode::Live {
+            let _ = self.model();
+            self.pump(cx);
+        }
+    }
+
+    /// The derived blocks of the current view and their state, in document
+    /// order (diagnostics and tests).
+    pub fn derived_view(&mut self) -> Vec<DerivedInfo> {
+        let (model, _) = self.model();
+        let mut out = Vec::new();
+        let mut stack: Vec<&VBlock> = model.blocks.iter().rev().collect();
+        while let Some(b) = stack.pop() {
+            match b {
+                VBlock::Rendered {
+                    key,
+                    derived,
+                    source,
+                } => {
+                    let (kind, rk) = match derived {
+                        Derived::Math => (DerivedKind::Math, sumi_render::RendererKind::Math),
+                        Derived::Diagram(_) => {
+                            (DerivedKind::Diagram, sumi_render::RendererKind::Diagram)
+                        }
+                        Derived::Html => (DerivedKind::Html, sumi_render::RendererKind::Html),
+                    };
+                    let shown = self.derived.shown(sumi_syntax::NodeId(*key), rk);
+                    let image = matches!(
+                        shown.presentation.as_deref(),
+                        Some(Presentation::Math(_) | Presentation::Diagram(_))
+                    );
+                    out.push(DerivedInfo {
+                        key: *key,
+                        kind,
+                        source_shown: *source,
+                        image,
+                        pending: kind != DerivedKind::Html && shown.pending,
+                        error: !shown.diagnostics.is_empty(),
+                        runs: 0,
+                    });
+                }
+                VBlock::Leaf {
+                    key,
+                    kind: crate::model::LeafKind::Code { lang },
+                } => {
+                    let code = &model.leaves[key].projection.text;
+                    let runs = code_styles(
+                        &self.derived.code_styles(),
+                        &self.style.syntax,
+                        lang.as_deref(),
+                        code,
+                    )
+                    .len();
+                    out.push(DerivedInfo {
+                        key: *key,
+                        kind: DerivedKind::Code,
+                        source_shown: true,
+                        image: false,
+                        pending: false,
+                        error: false,
+                        runs,
+                    });
+                }
+                VBlock::Leaf { .. } | VBlock::Rule | VBlock::Table { .. } => {}
+                VBlock::Quote(c) | VBlock::Callout(_, c) => stack.extend(c.iter().rev()),
+                VBlock::List { items, .. } => {
+                    stack.extend(items.iter().rev().flat_map(|(_, c)| c.iter().rev()));
+                }
+            }
+        }
+        // Inline formulas, in leaf order.
+        for key in &model.order {
+            for piece in &model.leaves[key].projection.pieces {
+                if let Some(crate::projection::InlineObject::Math { .. }) = &piece.object {
+                    let shown = self
+                        .derived
+                        .inline_math(*key, piece.doc.start)
+                        .unwrap_or_default();
+                    out.push(DerivedInfo {
+                        key: *key,
+                        kind: DerivedKind::InlineMath,
+                        source_shown: false,
+                        image: matches!(shown.presentation.as_deref(), Some(Presentation::Math(_))),
+                        pending: shown.pending,
+                        error: !shown.diagnostics.is_empty(),
+                        runs: 0,
+                    });
+                }
+            }
+        }
+        out
     }
 
     /// Milliseconds since the editor was created (history merge clock).
@@ -687,33 +943,125 @@ impl Editor {
 
     fn model(&mut self) -> (Rc<ViewModel>, Rc<Rendered>) {
         let caret = self.doc.selection().focus;
+        let sel = self.doc.selection();
+        let now = self.now();
+        self.derived
+            .sync(&self.doc, Some((sel.start(), sel.end())), now);
         let key = CacheKey {
             revision: self.doc.revision(),
             epoch: self.doc.epoch(),
             expansion: self.expansion,
             caret,
             composition: self.composition.clone(),
+            generation: self.derived.generation(),
         };
         if let Some((k, m, r)) = &self.cache
             && *k == key
         {
             return (m.clone(), r.clone());
         }
-        let model = Rc::new(ViewModel::build(
+        let model = Rc::new(ViewModel::build_with(
             &self.doc,
             self.expansion,
             caret,
             self.composition.as_ref(),
+            ModelOptions {
+                fence: self.derived.settings().fence,
+                objects: true,
+            },
         ));
-        let rendered = Rc::new(render_model(
+        let rendered = Rc::new(render_model_with(
             &model,
             MarkColors {
                 muted: self.style.muted,
                 highlight: self.style.highlight,
             },
+            Some(&DerivedCx {
+                store: &self.derived,
+                theme: self.preview_theme.clone(),
+                bounds: self.block_bounds.clone(),
+            }),
         ));
         self.cache = Some((key, model.clone(), rendered.clone()));
         (model, rendered)
+    }
+
+    /// Scheduler clock: the executor's (virtual in tests) time since creation.
+    fn now(&self) -> Duration {
+        self.executor
+            .now()
+            .saturating_duration_since(self.clock_origin)
+    }
+
+    /// Starts due derived-rendering tasks on the background executor and
+    /// arms a wake-up for debounced ones; finished work is committed back on
+    /// this thread only after the scheduler re-validated its identity
+    /// (`docs/design/rendering.md#committing-asynchronous-results`).
+    fn pump(&mut self, cx: &mut Context<'_, Self>) {
+        let now = self.now();
+        let before = self.derived.generation();
+        for d in self.derived.dispatch(now) {
+            let id = d.id;
+            let token = d.token;
+            let input = d.input;
+            let work = cx
+                .background_executor()
+                .spawn(async move { crate::derived::run(input, &token) });
+            cx.spawn(async move |this, cx| {
+                let out = work.await;
+                this.update(cx, |e, cx| {
+                    if e.derived.complete(id, out) {
+                        cx.notify();
+                    }
+                    e.pump(cx);
+                })
+                .ok();
+            })
+            .detach();
+        }
+        if self.derived.generation() != before {
+            cx.notify();
+        }
+        match self.derived.next_wakeup(now) {
+            Some(at) if at > now => {
+                if self.wake.as_ref().is_none_or(|(t, _)| *t != at) {
+                    let delay = at - now;
+                    let task = cx.spawn(async move |this, cx| {
+                        cx.background_executor().timer(delay).await;
+                        this.update(cx, |e, cx| {
+                            e.wake = None;
+                            e.pump(cx);
+                        })
+                        .ok();
+                    });
+                    self.wake = Some((at, task));
+                }
+            }
+            _ => self.wake = None,
+        }
+    }
+
+    /// The render context: style, code highlighter, image resolver and the
+    /// derived-node renderers. Built once per style so that per-block
+    /// highlight caches stay valid between frames.
+    fn base_render_context(&mut self) -> RenderContext {
+        if let Some(r) = &self.base_rcx {
+            return r.clone();
+        }
+        let styles = self.derived.code_styles();
+        let syntax = self.style.syntax.clone();
+        let remote = self.derived.remote_images();
+        let rcx = RenderContext::new(self.style.text.clone())
+            .with_body_font_size(self.style.font_size)
+            .on_link_click(|_, _, _, _| {})
+            .with_code_block_highlighter(move |block: &CodeBlock| {
+                let lang = block.lang();
+                code_styles(&styles, &syntax, lang.as_deref(), &block.code())
+            })
+            .with_image_source(move |uri| decode_image(uri.as_ref(), &remote))
+            .with_markdown_extensions(Arc::new(crate::preview::extensions()));
+        self.base_rcx = Some(rcx.clone());
+        rcx
     }
 
     // ----- selection movement ------------------------------------------------
@@ -795,10 +1143,20 @@ impl Editor {
             return;
         };
         if target == focus {
+            // No progress (e.g. a preview sits between this leaf and the
+            // next): go to the leaf edge, then into the neighboring leaf.
             let (model, _) = self.model();
             if let Some(key) = model.leaf_at(focus) {
                 let r = &model.leaves[&key].projection.doc_range;
-                target = if up { r.start } else { r.end };
+                let edge = if up { r.start } else { r.end };
+                target = if edge != focus {
+                    edge
+                } else if let Some(n) = model.neighbor(key, !up) {
+                    let nr = &model.leaves[&n].projection.doc_range;
+                    if up { nr.end } else { nr.start }
+                } else {
+                    focus
+                };
             }
         }
         self.move_to(target, extend, cx);
@@ -838,16 +1196,18 @@ impl Editor {
     }
 
     /// Document offset under a window point: the leaf whose bounds contain
-    /// the point, else the vertically (then horizontally) nearest leaf.
+    /// the point, else the vertically (then horizontally) nearest leaf. A
+    /// rendered block whose source is hidden counts as one object: its upper
+    /// half maps to the start of its source, the lower half to the end.
     fn hit(&mut self, at: Point<Pixels>) -> Option<usize> {
         let (model, _) = self.model();
         let geo = self.geometry.borrow();
-        let mut best: Option<(f32, u64)> = None;
-        for (&key, g) in geo.iter() {
-            if !model.leaves.contains_key(&key) {
-                continue;
-            }
-            let b = g.bounds();
+        let blocks = self
+            .block_bounds
+            .lock()
+            .map(|b| b.clone())
+            .unwrap_or_default();
+        let score = |b: Bounds<Pixels>| {
             let dy = if at.y < b.top() {
                 f32::from(b.top() - at.y)
             } else if at.y > b.bottom() {
@@ -862,20 +1222,41 @@ impl Editor {
             } else {
                 0.
             };
-            let score = dy * 10_000. + dx;
-            if best.is_none_or(|(s, _)| score < s) {
-                best = Some((score, key));
+            dy * 10_000. + dx
+        };
+        let mut best: Option<(f32, u64, bool)> = None;
+        for (&key, g) in geo.iter() {
+            if !model.leaves.contains_key(&key) {
+                continue;
+            }
+            let s = score(g.bounds());
+            if best.is_none_or(|(b, _, _)| s < b) {
+                best = Some((s, key, false));
             }
         }
-        let (_, key) = best?;
+        for (&key, b) in &blocks {
+            if !model.leaves.contains_key(&key) || geo.contains_key(&key) {
+                continue;
+            }
+            let s = score(*b);
+            if best.is_none_or(|(old, _, _)| s < old) {
+                best = Some((s, key, true));
+            }
+        }
+        let (_, key, block) = best?;
+        let p = &model.leaves[&key].projection;
+        if block {
+            let b = blocks[&key];
+            return Some(if at.y < b.center().y {
+                p.doc_range.start
+            } else {
+                p.doc_range.end
+            });
+        }
         let g = &geo[&key];
         let b = g.bounds();
         let clamped = point(at.x, at.y.clamp(b.top(), b.bottom() - px(1.)));
-        Some(
-            model.leaves[&key]
-                .projection
-                .to_doc(g.index_for_position(clamped)),
-        )
+        Some(p.to_doc(g.index_for_position(clamped)))
     }
 
     fn hit_in_caret_leaf(&mut self, at: Point<Pixels>) -> Option<usize> {
@@ -1116,11 +1497,8 @@ impl Render for Editor {
             self.restart_blink(cx);
         }
         let (model, rendered) = self.model();
-        let rcx = rendered.apply(
-            RenderContext::new(self.style.text.clone())
-                .with_body_font_size(self.style.font_size)
-                .on_link_click(|_, _, _, _| {}),
-        );
+        self.pump(cx);
+        let rcx = rendered.apply(self.base_render_context());
         let refs: Vec<&BlockNode> = rendered.blocks.iter().collect();
         let children: Vec<AnyElement> = refs
             .iter()
@@ -1193,6 +1571,7 @@ impl Render for Editor {
             caret,
             caret_color: self.style.caret,
             geometry: self.geometry.clone(),
+            block_bounds: self.block_bounds.clone(),
             focus: self.focus.clone(),
             autoscroll: std::mem::take(&mut self.autoscroll),
             scroll: self.scroll.clone(),
@@ -1273,6 +1652,7 @@ struct EditorElement {
     caret: Option<(u64, usize)>,
     caret_color: Hsla,
     geometry: Geometry,
+    block_bounds: BlockBounds,
     focus: FocusHandle,
     autoscroll: bool,
     scroll: ScrollHandle,
@@ -1315,6 +1695,9 @@ impl Element for EditorElement {
         cx: &mut App,
     ) -> Option<Bounds<Pixels>> {
         let decorations = std::mem::take(&mut self.decorations);
+        if let Ok(mut b) = self.block_bounds.lock() {
+            b.clear();
+        }
         let (_, geo) = collect_leaf_geometry(decorations, || child.prepaint(window, cx));
         let caret = self.caret.and_then(|(key, at)| {
             let g = geo.get(&key)?;

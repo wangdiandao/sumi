@@ -2,9 +2,32 @@
 //! (`docs/design/product.md#setting-precedence`).
 
 use sumi_config::Preferences;
-use sumi_config::prefs::{HeadingStylePref, OrderedPref};
+use sumi_config::prefs::{HeadingStylePref, MathNumbering, OrderedPref};
 use sumi_document::{EditSettings, HeadingStyle, OrderedNumbering};
+use sumi_editor::RenderSettings;
+use sumi_render::code::FenceOptions;
+use sumi_render::math::{MathSettings, NumberingMode};
 use sumi_syntax::ParseOptions;
+
+/// Maps Preferences onto the editor's derived-rendering settings
+/// (`docs/design/rendering.md`).
+pub fn render_settings(prefs: &Preferences) -> RenderSettings {
+    let m = &prefs.markdown;
+    RenderSettings {
+        fence: FenceOptions {
+            diagrams: m.diagrams,
+            code_math: m.code_block_math,
+        },
+        math: MathSettings {
+            numbering: match m.math_numbering {
+                MathNumbering::None => NumberingMode::None,
+                MathNumbering::Ams => NumberingMode::Ams,
+                MathNumbering::All => NumberingMode::All,
+            },
+            physics: m.physics,
+        },
+    }
+}
 
 /// Maps Preferences onto the document layer's editing settings.
 pub fn edit_settings(prefs: &Preferences) -> EditSettings {
