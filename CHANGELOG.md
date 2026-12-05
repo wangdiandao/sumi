@@ -19,3 +19,4 @@ See [versioning and releases](docs/release.md) for the version policy, the versi
 - Sidebar with the workspace file tree and the document outline (View > Toggle Sidebar, Outline, File Tree); File > Open Folder, and folders passed on the command line open as the workspace.
 - Quick Open (Primary+P): find files of the workspace and recent files by name.
 - Workspace search (Primary+Shift+F): search the Markdown files of the open folder, with match case, whole word and regular expressions; results are grouped by file and open at the match.
+- Open and save TextBundle and TextPack documents: the container opens as one document, attachments that the text no longer references are backed up and removed on save, and Save As can create either container.

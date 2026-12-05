@@ -77,6 +77,10 @@ pub enum PersistError {
     /// The document rejected a whole-text replacement (reload, recovery).
     #[error(transparent)]
     Transaction(#[from] TransactionError),
+    /// A `.textbundle` / `.textpack` operation failed (missing body, unsafe
+    /// or invalid archive, container I/O).
+    #[error("container {}: {}", .0.path.display(), .0.message)]
+    Container(crate::ContainerError),
     /// A save result does not belong to the document's current session.
     #[error("save result belongs to another document session")]
     StaleJob,
@@ -109,6 +113,7 @@ impl PersistError {
             Self::VerifyFailed { .. } => "persist.verify_failed",
             Self::DiskChanged { .. } => "persist.disk_changed",
             Self::Transaction(e) => e.code(),
+            Self::Container(e) => e.code,
             Self::StaleJob => "persist.stale_job",
             Self::Io { .. } => "persist.io",
         }
@@ -129,6 +134,7 @@ impl PersistError {
             Self::VerifyFailed { .. } => "persist.error.verify_failed",
             Self::DiskChanged { .. } => "persist.error.disk_changed",
             Self::Transaction(_) => "persist.error.transaction",
+            Self::Container(_) => "persist.error.container",
             Self::StaleJob => "persist.error.stale_job",
             Self::Io { .. } => "persist.error.io",
         }
@@ -151,6 +157,7 @@ impl PersistError {
             | Self::NoPath
             | Self::DiskChanged { .. }
             | Self::Transaction(_)
+            | Self::Container(_)
             | Self::StaleJob => false,
         }
     }

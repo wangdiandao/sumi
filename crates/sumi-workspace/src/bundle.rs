@@ -282,21 +282,7 @@ fn invalid(path: &Path, e: &dyn std::fmt::Display) -> BundleError {
 /// # Errors
 /// Invalid archive, unsafe member path, missing body or I/O failure.
 pub fn extract_textpack(pack: &Path, extract_dir: &Path) -> Result<ExtractedTextPack, BundleError> {
-    let file = fs::File::open(pack).map_err(|e| BundleError::io(pack, &e))?;
-    let mut archive = zip::ZipArchive::new(file).map_err(|e| invalid(pack, &e))?;
-    // Validate every member before writing anything.
-    let mut members = Vec::with_capacity(archive.len());
-    for i in 0..archive.len() {
-        let member = archive.by_index(i).map_err(|e| invalid(pack, &e))?;
-        let raw = String::from_utf8_lossy(member.name_raw()).into_owned();
-        // `enclosed_name` rejects names escaping with `..` but strips a
-        // leading root, so absolute names are rejected explicitly.
-        let rel = match member.enclosed_name() {
-            Some(rel) if !is_absolute_member(&raw) => rel,
-            _ => return Err(BundleError::UnsafeMember(raw)),
-        };
-        members.push((i, rel, member.is_dir()));
-    }
+    let (mut archive, members) = open_textpack(pack)?;
     fs::create_dir_all(extract_dir).map_err(|e| BundleError::io(extract_dir, &e))?;
     for (i, rel, is_dir) in &members {
         let target = extract_dir.join(rel);
@@ -323,6 +309,42 @@ pub fn extract_textpack(pack: &Path, extract_dir: &Path) -> Result<ExtractedText
         body,
         wrapper,
     })
+}
+
+type Members = Vec<(usize, PathBuf, bool)>;
+
+/// Opens the archive and validates every member path (nothing is written).
+fn open_textpack(pack: &Path) -> Result<(zip::ZipArchive<fs::File>, Members), BundleError> {
+    let file = fs::File::open(pack).map_err(|e| BundleError::io(pack, &e))?;
+    let mut archive = zip::ZipArchive::new(file).map_err(|e| invalid(pack, &e))?;
+    let mut members = Vec::with_capacity(archive.len());
+    for i in 0..archive.len() {
+        let member = archive.by_index(i).map_err(|e| invalid(pack, &e))?;
+        let raw = String::from_utf8_lossy(member.name_raw()).into_owned();
+        // `enclosed_name` rejects names escaping with `..` but strips a
+        // leading root, so absolute names are rejected explicitly.
+        let rel = match member.enclosed_name() {
+            Some(rel) if !is_absolute_member(&raw) => rel,
+            _ => return Err(BundleError::UnsafeMember(raw)),
+        };
+        members.push((i, rel, member.is_dir()));
+    }
+    Ok((archive, members))
+}
+
+/// The validated members of the `.textpack` at `pack` as `(relative path,
+/// is directory)`, in archive order, without extracting anything. Callers
+/// that track temporary resources use it to record every path
+/// [`extract_textpack`] will create before it runs.
+///
+/// # Errors
+/// Invalid archive, unsafe member path or I/O failure.
+pub fn textpack_members(pack: &Path) -> Result<Vec<(PathBuf, bool)>, BundleError> {
+    let (_, members) = open_textpack(pack)?;
+    Ok(members
+        .into_iter()
+        .map(|(_, rel, is_dir)| (rel, is_dir))
+        .collect())
 }
 
 /// Whether an archive member name is absolute on any platform (`/x`, `\x`,
@@ -542,6 +564,15 @@ mod tests {
             ],
         );
         let tmp = dir.path().join("extract");
+        assert_eq!(
+            textpack_members(&pack).unwrap(),
+            [
+                (PathBuf::from("info.json"), false),
+                (PathBuf::from("text.md"), false),
+                (PathBuf::from("assets"), true),
+                (PathBuf::from("assets").join("a.png"), false),
+            ]
+        );
         let ex = extract_textpack(&pack, &tmp).unwrap();
         assert_eq!(ex.wrapper, None);
         assert_eq!(ex.bundle_root, tmp);
@@ -600,6 +631,10 @@ mod tests {
             let pack = dir.path().join("bad.textpack");
             make_zip(&pack, &[("text.md", b"x"), (bad, b"evil")]);
             let out = dir.path().join("out");
+            assert_eq!(
+                textpack_members(&pack),
+                Err(BundleError::UnsafeMember(bad.to_owned()))
+            );
             let err = extract_textpack(&pack, &out).unwrap_err();
             assert_eq!(err, BundleError::UnsafeMember(bad.to_owned()), "{bad}");
             // Nothing was written.
