@@ -2,7 +2,9 @@
 //!
 //! Zero GPUI: this crate produces GPUI-independent results (SVG, vector
 //! display lists, token ranges, element trees) and holds no views. It also
-//! owns the asynchronous task model shared by every renderer: task identity,
+//! turns document content into the HTML safe-subset element tree, resolved
+//! image paths and code-highlighting token ranges, and it owns the
+//! asynchronous task model shared by every renderer: task identity,
 //! states, priorities and concurrency limits, the 64 MiB presentation cache,
 //! cancellation, stale-result rejection and the save / export barriers.
 //! Execution is injected by the caller (the GPUI executors in `sumi-app`, a
@@ -11,12 +13,17 @@
 mod barrier;
 mod cache;
 mod clock;
+pub mod code;
+pub mod command;
 pub mod diagram;
 mod dirty;
+pub mod html;
+pub mod image;
 pub mod math;
 mod presentation;
 mod schedule;
 mod task;
+pub mod url;
 
 pub use barrier::{
     COMPOSITION_COMMIT_TIMEOUT, CommitBarrier, CommitStatus, EXPORT_RESOURCE_TIMEOUT,

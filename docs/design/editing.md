@@ -303,7 +303,7 @@ On document switch, node deletion, or changing a code block to another type, tim
 
 The language registry contains about 110 highlighting modes and about 190 selectable language names (including aliases), covering at least plain text plus JSON, JavaScript, TypeScript/TSX, HTML, XML, CSS/SCSS/Less, SQL, Python, Java, C, C++, C#, Go, Rust, Shell, PowerShell, Batch, YAML, TOML, Markdown, LaTeX, Ruby, PHP, Swift, Kotlin, Lua, R, Dockerfile, and Diff.
 
-> **Stack adaptation (A5):** Highlighting modes come from the gpui-component highlighter (syntect + the two-face grammar set), which covers about 110 modes. See [System architecture](../architecture.md#a5).
+> **Stack adaptation (A5):** Highlighting modes come from the gpui-component highlighter (syntect + the two-face grammar set), which covers about 110 modes; PowerShell is recognized but shown without highlighting because that grammar set has no PowerShell grammar. See [System architecture](../architecture.md#a5).
 
 Fixed aliases: js→javascript, ts→typescript, htmlmixed→html, sh/bash→shell, py→python, cpp/cc→c++, csharp/c#→c#, tex→latex, cmd/bat→batch, docker→dockerfile. Matching is case-insensitive, and the user's info string keeps its original form. Fences whose language is `sequence`, `flow`, `mermaid` (when diagrams are enabled), or `math` (when code block math is enabled) are handed to the corresponding renderer.
 

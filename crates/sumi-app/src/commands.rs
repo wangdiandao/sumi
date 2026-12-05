@@ -29,7 +29,9 @@ const FILE: &[&str] = &[
     "file.new",
     "file.new_window",
     "file.open",
+    "file.open_folder",
     "|recent",
+    "file.quick_open",
     "-",
     "file.save",
     "file.save_as",
@@ -48,6 +50,8 @@ const EDIT: &[&str] = &[
     "edit.select_all",
     ">menu.selection:edit.select_block,edit.select_line,edit.select_style,edit.select_word",
     ">menu.delete_range:edit.delete_block,edit.delete_line,edit.delete_style,edit.delete_word",
+    "-",
+    ">menu.find_replace:edit.find,edit.find_next,edit.find_previous,edit.replace",
 ];
 const PARAGRAPH: &[&str] = &[
     "paragraph.heading1",
@@ -96,6 +100,10 @@ const FORMAT: &[&str] = &[
     "format.clear",
 ];
 const VIEW: &[&str] = &[
+    "view.toggle_sidebar",
+    "view.outline",
+    "view.file_tree",
+    "-",
     "view.source_mode",
     "-",
     "view.status_bar",
