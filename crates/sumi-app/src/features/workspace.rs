@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 use sumi_workspace::{
-    ChangeProcessor, EntryFilter, EntryKind, FileTree, FilterView, ScanBudget, TreeRow,
-    WorkspaceWatcher,
+    ChangeProcessor, EntryFilter, EntryKind, FileOpError, FileOps, FileTree, FilterView,
+    ScanBudget, TreeRow, WorkspaceWatcher,
 };
 
 /// The workspace changed (rows, root).
@@ -25,6 +25,9 @@ pub struct Workspace {
     rows: Rc<Vec<TreeRow>>,
     scan: Option<Task<()>>,
     watch: Option<Task<()>>,
+    /// File operations with one-step undo, kept apart from text history
+    /// (F15).
+    ops: FileOps,
     /// Whether changes on disk are watched (off in headless tests, where a
     /// never-ending watcher would keep the executor busy).
     watching: bool,
@@ -40,6 +43,7 @@ impl Workspace {
             rows: Rc::default(),
             scan: None,
             watch: None,
+            ops: FileOps::new(),
             watching: true,
         }
     }
@@ -189,6 +193,124 @@ impl Workspace {
         }
     }
 
+    // ----- file operations (docs/design/workspace.md#create-rename-copy-move-delete)
+
+    /// Rescans the folder holding `path` after an operation, so the tree
+    /// shows it without waiting for the watcher.
+    fn after_op(&mut self, path: &Path, cx: &mut Context<'_, Self>) {
+        if let Some(tree) = &mut self.tree {
+            let dir = path.parent().unwrap_or(path).to_path_buf();
+            if dir.starts_with(tree.root()) {
+                tree.rescan(&dir);
+            }
+        }
+        self.refresh_rows(cx);
+    }
+
+    /// New File ("Untitled.md", numbered on clashes) in `dir`.
+    pub fn new_file(
+        &mut self,
+        dir: &Path,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<PathBuf, FileOpError> {
+        let untitled = rust_i18n::t!("app.untitled").to_string();
+        let path = self.ops.create_untitled_file(dir, &untitled, "md")?;
+        if let Some(tree) = &mut self.tree {
+            tree.set_expanded(dir, true);
+        }
+        self.after_op(&path, cx);
+        Ok(path)
+    }
+
+    /// New Folder in `dir`.
+    pub fn new_folder(
+        &mut self,
+        dir: &Path,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<PathBuf, FileOpError> {
+        let name = sumi_workspace::unique_name(dir, &rust_i18n::t!("file.untitled_folder"), "");
+        let path = self.ops.create_folder(dir, &name)?;
+        if let Some(tree) = &mut self.tree {
+            tree.set_expanded(dir, true);
+        }
+        self.after_op(&path, cx);
+        Ok(path)
+    }
+
+    /// Rename.
+    pub fn rename(
+        &mut self,
+        path: &Path,
+        name: &str,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<PathBuf, FileOpError> {
+        let to = self.ops.rename(path, name)?;
+        if let Some(tree) = &mut self.tree {
+            tree.remove(path);
+        }
+        self.after_op(&to, cx);
+        Ok(to)
+    }
+
+    /// Duplicate ("name copy.md").
+    pub fn duplicate(
+        &mut self,
+        path: &Path,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<PathBuf, FileOpError> {
+        let to = self
+            .ops
+            .duplicate(path, &rust_i18n::t!("file.copy_label"))?;
+        self.after_op(&to, cx);
+        Ok(to)
+    }
+
+    /// Delete: moves to the system recycle bin.
+    pub fn trash(&mut self, path: &Path, cx: &mut Context<'_, Self>) -> Result<(), FileOpError> {
+        self.ops.move_to_trash(path)?;
+        if let Some(tree) = &mut self.tree {
+            tree.remove(path);
+        }
+        self.refresh_rows(cx);
+        Ok(())
+    }
+
+    /// Whether "Undo Last File Operation" has something to undo.
+    pub fn can_undo(&self) -> bool {
+        self.ops.can_undo()
+    }
+
+    /// Undo Last File Operation.
+    pub fn undo(&mut self, cx: &mut Context<'_, Self>) -> Result<(), FileOpError> {
+        self.ops.undo()?;
+        if let Some(root) = self.root().map(Path::to_path_buf)
+            && let Some(tree) = &mut self.tree
+        {
+            // Undo can remove entries (a copy, a created file) or bring
+            // them back (a rename): drop what is gone, then rescan.
+            for row in self.rows.iter() {
+                if !row.path.exists() {
+                    tree.remove(&row.path);
+                }
+            }
+            tree.rescan(&root);
+        }
+        self.refresh_rows(cx);
+        Ok(())
+    }
+
+    /// Expand All / Collapse All.
+    pub fn set_all_expanded(&mut self, expanded: bool, cx: &mut Context<'_, Self>) {
+        if let Some(tree) = &mut self.tree {
+            if expanded {
+                tree.expand_all();
+            } else {
+                tree.collapse_all();
+            }
+        }
+        self.refresh_rows(cx);
+    }
+
     /// Expands or collapses a folder row.
     pub fn toggle(&mut self, dir: &Path, cx: &mut Context<'_, Self>) {
         if let Some(tree) = &mut self.tree {
@@ -281,6 +403,47 @@ mod tests {
         assert!(
             docs.iter()
                 .all(|p| !p.to_string_lossy().contains(".hidden"))
+        );
+    }
+
+    #[gpui_kit::test]
+    fn file_operations_update_the_tree_and_undo(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.md"), "# A").unwrap();
+        cx.update(|cx| cx.set_global(state()));
+        rust_i18n::set_locale("en-US");
+        let ws = cx.new(|_| Workspace {
+            watching: false,
+            ..Workspace::new()
+        });
+        let root = dir.path().to_path_buf();
+        ws.update(cx, |w, cx| w.open(root.clone(), cx));
+        cx.run_until_parked();
+
+        let created = ws.update(cx, |w, cx| w.new_file(&root, cx)).unwrap();
+        assert_eq!(created.file_name().unwrap(), "Untitled.md");
+        let renamed = ws
+            .update(cx, |w, cx| w.rename(&created, "notes.md", cx))
+            .unwrap();
+        assert!(renamed.exists() && !created.exists());
+        let copy = ws.update(cx, |w, cx| w.duplicate(&renamed, cx)).unwrap();
+        assert_eq!(copy.file_name().unwrap(), "notes copy.md");
+        assert_eq!(
+            names(&ws, cx),
+            [
+                (0, "a.md".to_owned()),
+                (0, "notes copy.md".to_owned()),
+                (0, "notes.md".to_owned())
+            ]
+        );
+        // Undo Last File Operation removes the copy again.
+        ws.update(cx, |w, cx| w.undo(cx)).unwrap();
+        assert!(!copy.exists());
+        assert_eq!(names(&ws, cx).len(), 2);
+        // Invalid names are rejected without touching the disk.
+        assert!(
+            ws.update(cx, |w, cx| w.rename(&renamed, "a/b.md", cx))
+                .is_err()
         );
     }
 }
