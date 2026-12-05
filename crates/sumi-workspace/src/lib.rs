@@ -17,6 +17,9 @@
 //!   [`search_workspace`] (`docs/design/workspace.md#quick-open`,
 //!   `docs/design/workspace.md#workspace-content-search`), with
 //!   [`RequestGate`] / [`CancelToken`] for cancellation.
+//! - **Non-Markdown files**: [`sniff_preview`] decides between the read-only
+//!   code view and the system application
+//!   (`docs/design/interface.md#non-markdown-file-preview`).
 //! - **Recent records**: [`RecentItems`]
 //!   (`docs/design/workspace.md#sorting-recent-records`).
 //!
@@ -28,6 +31,7 @@ mod filter;
 mod fs_ops;
 mod list;
 mod path_identity;
+mod preview;
 mod quick_open;
 mod recent;
 mod request;
@@ -56,6 +60,10 @@ pub use fs_ops::{
 };
 pub use list::{DEFAULT_MAX_FETCH_COUNT_ON_FILE_LIST, FileList};
 pub use path_identity::{PathCase, normalize_path, path_key};
+pub use preview::{
+    EXTERNAL_EXTENSIONS, PreviewContent, SNIFF_BYTES, is_external_extension, preview_language,
+    sniff_preview,
+};
 pub use quick_open::{MAX_QUICK_OPEN_RESULTS, QuickOpenIndex, QuickOpenItem, quick_open_matches};
 pub use recent::{
     MAX_RECENT_FILES, MAX_RECENT_FOLDERS, RECENT_SCHEMA_VERSION, RecentError, RecentItems,

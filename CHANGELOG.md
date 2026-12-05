@@ -25,3 +25,4 @@ See [versioning and releases](docs/release.md) for the version policy, the versi
 - Paper, Folio and Journal themes.
 - The same file can be open in several windows (Open in New Window); edits appear in the other windows and a save in one leaves the others saved. View > Switch Between Open Documents (Primary+Tab).
 - Live Preview renders derived content: math (block and inline, numbering and tags, with diagnostics on errors), `mermaid` / `flow` / `sequence` diagrams (Preferences "Markdown → Diagrams"), syntax-highlighted code blocks, raw HTML in the safe subset (iframe/video/audio as cards with "Open Externally"), and local and remote images. Rendering runs in the background; a rendered block shows its source above the preview while the caret is inside it.
+- Non-Markdown text and code files (such as `.js`, `.json`, `.rs`) open in a read-only code view with syntax highlighting and line numbers; other files open in their system application.
