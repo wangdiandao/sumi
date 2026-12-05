@@ -296,6 +296,21 @@ pub fn open_in_window(path: &Path, window: AnyWindowHandle, cx: &mut App) {
     open_path_with(path, Some(window), true, cx);
 }
 
+/// "Open in New Window": a second window on a file that may already be
+/// open; the windows then synchronize (`docs/design/workspace.md#window-model`).
+pub fn open_in_new_window(path: &Path, cx: &mut App) {
+    let result = cx.update_global::<AppState, _>(|s, _| {
+        let id = s.next_document_id();
+        let opts = LoadOptions::from_prefs(&s.prefs);
+        let settings = crate::settings::edit_settings(&s.prefs);
+        s.persistence.open(id, path, &opts, settings)
+    });
+    match result {
+        Ok((session, _)) => open_window(session, cx),
+        Err(_) => open_path(path, None, cx),
+    }
+}
+
 fn open_path_with(path: &Path, prefer: Option<AnyWindowHandle>, replace: bool, cx: &mut App) {
     if let Some(handle) = window_with_path(path, cx) {
         let _ = handle.update(cx, |_, window, _| window.activate_window());

@@ -155,6 +155,24 @@ impl Session {
     }
 }
 
+impl Session {
+    /// Another window showing the same file saved it
+    /// (`docs/design/workspace.md#same-document-synchronization`): adopt the
+    /// new disk baseline without writing again. The unsaved marker clears
+    /// only when this session holds exactly the saved text; returns whether
+    /// it did.
+    pub fn adopt_save(&mut self, baseline: DiskBaseline, saved_text: &str) -> bool {
+        self.baseline = Some(baseline);
+        self.read_only_on_disk = false;
+        if self.document.text() == saved_text {
+            self.document.mark_clean();
+            true
+        } else {
+            false
+        }
+    }
+}
+
 /// Bytes to write for one save, bound to a document session.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SaveJob {
