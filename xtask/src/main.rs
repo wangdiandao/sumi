@@ -7,10 +7,16 @@
 //!   architecture DAG.
 //!
 //! The same check runs as a test, so `cargo test --workspace` guards it.
+//!
+//! `cargo run -p xtask -- dist` builds the installers and checksums of
+//! `docs/release.md#installer-packaging` for the host platform (see
+//! [`dist`]).
 
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::{Command, ExitCode};
+
+mod dist;
 
 /// Allowed direct edges of the architecture DAG.
 const DAG: &[(&str, &[&str])] = &[
@@ -153,11 +159,27 @@ fn metadata() -> Result<Value, String> {
 }
 
 fn main() -> ExitCode {
-    let task = std::env::args().nth(1).unwrap_or_default();
-    if task != "deps" {
-        eprintln!("usage: cargo run -p xtask -- deps");
-        return ExitCode::FAILURE;
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.first().map(String::as_str) {
+        Some("deps") => deps(),
+        Some("dist") => match dist::main(&args[1..]) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("error: {e}");
+                ExitCode::FAILURE
+            }
+        },
+        _ => {
+            eprintln!(
+                "usage: cargo run -p xtask -- deps\n       \
+                 cargo run -p xtask -- dist [--target <triple>] [--out <dir>] [--no-build]"
+            );
+            ExitCode::FAILURE
+        }
     }
+}
+
+fn deps() -> ExitCode {
     match metadata() {
         Ok(m) => {
             let problems = check(&m);
