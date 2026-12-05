@@ -1,8 +1,13 @@
-//! Derived rendering for Sumi (`docs/architecture.md#crate-responsibilities-and-boundary-rules`).
+//! Derived rendering for Sumi (`docs/architecture.md`, `sumi-render` row).
 //!
-//! Turns document content into GPUI-independent presentation results (SVG,
-//! vector display lists, token ranges, element trees). This crate has no
-//! GPUI dependency and holds no view instances; `sumi-editor` converts the
-//! results into GPUI elements.
+//! Zero GPUI: this crate turns document content into presentation data —
+//! the HTML safe-subset element tree, resolved image paths, code-highlighting
+//! token ranges — and holds no views. `sumi-editor` turns the results into
+//! GPUI elements; export reuses them from a frozen snapshot.
 
+pub mod code;
+pub mod command;
 pub mod diagram;
+pub mod html;
+pub mod image;
+pub mod url;

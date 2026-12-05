@@ -242,7 +242,7 @@ impl Default for ImagePrefs {
     fn default() -> Self {
         Self {
             insert_action: ImageInsertAction::None,
-            custom_folder: "./${filename}.assets".into(),
+            custom_folder: "./${filename}".into(),
             apply_to_local: true,
             apply_to_network: false,
             prefer_relative: false,
