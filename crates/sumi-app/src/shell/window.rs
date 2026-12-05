@@ -34,6 +34,8 @@ pub struct SumiWindow {
     show_sidebar: bool,
     sidebar_width: f32,
     quick_open: Option<(Entity<QuickOpen>, Subscription)>,
+    /// Save-failure banner text (`docs/design/interface.md#dialogs-empty-states`).
+    save_error: Option<String>,
     /// Text last exchanged with other windows showing the same file.
     sync_text: String,
     /// Pending full-text compensation.
@@ -126,6 +128,7 @@ impl SumiWindow {
             sidebar_width,
             quick_open: None,
             reveal_after_switch: None,
+            save_error: None,
             sync_text: String::new(),
             full_sync: None,
             find_bar: None,
@@ -141,6 +144,11 @@ impl SumiWindow {
     #[cfg(test)]
     pub(crate) fn editor_text(&self, cx: &App) -> String {
         self.editor.read(cx).document().text().to_owned()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn save_error_for_test(&self) -> Option<&str> {
+        self.save_error.as_deref()
     }
 
     #[cfg(test)]
@@ -258,14 +266,8 @@ impl SumiWindow {
                 }
                 SafetyEvent::SaveFailed(detail) => {
                     let msg = t!("error.autosave_failed", name = this.display_name(cx)).to_string();
-                    let ok = t!("dialog.ok").to_string();
-                    drop(window.prompt(
-                        PromptLevel::Warning,
-                        &msg,
-                        Some(detail),
-                        &[ok.as_str()],
-                        cx,
-                    ));
+                    this.save_error = Some(format!("{msg} {detail}"));
+                    cx.notify();
                 }
             },
         );
@@ -300,6 +302,50 @@ impl SumiWindow {
             }
             EditorEvent::SelectionChanged | EditorEvent::Hint(_) => {}
         }
+    }
+
+    fn render_save_banner(&self, message: String, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        use gpui_kit::component::button::{Button, ButtonVariants as _};
+        use gpui_kit::component::{ActiveTheme as _, Sizable as _, h_flex};
+        h_flex()
+            .id("save-failure-banner")
+            .flex_none()
+            .w_full()
+            .px_3()
+            .py_1()
+            .gap_2()
+            .text_sm()
+            .bg(cx.theme().danger.opacity(0.12))
+            .border_b_1()
+            .border_color(cx.theme().danger)
+            .child(div().flex_1().child(message))
+            .child(
+                Button::new("save-retry")
+                    .xsmall()
+                    .label(t!("banner.retry").to_string())
+                    .on_click(|_, window, cx| {
+                        window.dispatch_action(Box::new(Run("file.save")), cx);
+                    }),
+            )
+            .child(
+                Button::new("save-save-as")
+                    .xsmall()
+                    .label(t!("cmd.file.save_as").to_string())
+                    .on_click(|_, window, cx| {
+                        window.dispatch_action(Box::new(Run("file.save_as")), cx);
+                    }),
+            )
+            .child(
+                Button::new("save-dismiss")
+                    .ghost()
+                    .xsmall()
+                    .label("×")
+                    .tooltip(t!("banner.dismiss").to_string())
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.save_error = None;
+                        cx.notify();
+                    })),
+            )
     }
 
     // ----- same-document synchronization ------------------------------------
@@ -680,6 +726,11 @@ impl SumiWindow {
     /// (forced on with autosave), otherwise the user is asked first
     /// (`docs/design/workspace.md#autosave`).
     pub fn switch_to(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<'_, Self>) {
+        // A non-Markdown file opens in a preview window; this document stays.
+        if crate::features::file_preview::is_preview_path(&path, cx) {
+            cx.defer(move |cx| crate::bootstrap::open_path(&path, None, cx));
+            return;
+        }
         if self.path(cx).as_deref() == Some(path.as_path()) {
             self.apply_reveal(cx);
             self.focus_editor(window, cx);
@@ -812,6 +863,7 @@ impl SumiWindow {
         });
         match result {
             Ok(()) => {
+                self.save_error = None;
                 self.safety.0.update(cx, |s, cx| s.saved(cx));
                 // Windows showing the same file adopt this save (no second
                 // write).
@@ -860,17 +912,13 @@ impl SumiWindow {
                 true
             }
             Err(err) => {
+                // A banner above the body with Retry and Save As; dismissing
+                // it does not clear the unsaved marker.
                 let name = self.display_name(cx);
                 let msg = t!("error.save_failed", name = name).to_string();
-                let detail = format!("{} ({})", err, err.code());
-                let ok = t!("dialog.ok").to_string();
-                drop(window.prompt(
-                    PromptLevel::Critical,
-                    &msg,
-                    Some(&detail),
-                    &[ok.as_str()],
-                    cx,
-                ));
+                self.save_error = Some(format!("{msg} {err} ({})", err.code()));
+                let _ = window;
+                cx.notify();
                 false
             }
         }
@@ -1034,6 +1082,9 @@ impl Render for SumiWindow {
             );
         }
         let mut right = div().flex().flex_col().flex_1().min_w_0().h_full();
+        if let Some(message) = self.save_error.clone() {
+            right = right.child(self.render_save_banner(message, cx));
+        }
         // The find bar overlays the top edge of the content viewport.
         let mut content = div()
             .flex_1()

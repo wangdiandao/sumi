@@ -341,6 +341,8 @@ Body font size is independent of zoom: Preferences "Appearance → Font Size" ca
 
 Non-Markdown text/code files (such as `.js`, `.json`) open in a read-only code view, with syntax highlighting chosen by extension and line numbers shown. Other types are handed to the system's default application.
 
+This applies to every way of opening a file (File → Open, Open Recent, the file tree and file list, Quick Open, launch arguments and second-instance forwarding). A file counts as text when its extension is not a known binary format (images, audio/video, archives, office documents, fonts, executables), its first 8 KiB contain no NUL byte, and its content is valid UTF-8 (a BOM is dropped). The preview opens in a window of its own and has no document: it cannot be edited or saved, creates no drafts, and its title is the file name; opening the same file again switches to that window. The current document of the window the request came from is left untouched.
+
 > **Stack adaptation (A5):** The read-only code view is a read-only gpui-component `Input` in code-editor mode, with syntax highlighting from the gpui-component highlighter (syntect + two-face grammars); see [system architecture · A5](../architecture.md#a5).
 
 <a id="component-layout-state-contract"></a>

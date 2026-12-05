@@ -115,4 +115,33 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "Hello world\n");
         assert!(cx.read(|cx| !second.read(cx).is_dirty_for_test(cx)));
     }
+
+    /// A failed save shows the banner and keeps the document unsaved; the
+    /// next successful save clears it.
+    #[gpui_kit::test]
+    fn failed_save_shows_the_banner(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let sub = dir.path().join("gone");
+        std::fs::create_dir_all(&sub).unwrap();
+        let path = sub.join("a.md");
+        std::fs::write(
+            &path, "A
+",
+        )
+        .unwrap();
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_global(state());
+        });
+        let (view, handle) = open(&path, cx);
+        let mut vcx = VisualTestContext::from_window(handle, cx);
+        vcx.update(|_, cx| view.update(cx, |w, cx| w.type_for_test("B", cx)));
+        std::fs::remove_dir_all(&sub).unwrap();
+        vcx.update(|window, cx| view.update(cx, |w, cx| assert!(!w.save_for_test(window, cx))));
+        assert!(cx.read(|cx| view.read(cx).save_error_for_test().is_some()));
+        assert!(cx.read(|cx| view.read(cx).is_dirty_for_test(cx)));
+        std::fs::create_dir_all(&sub).unwrap();
+        vcx.update(|window, cx| view.update(cx, |w, cx| assert!(w.save_for_test(window, cx))));
+        assert!(cx.read(|cx| view.read(cx).save_error_for_test().is_none()));
+    }
 }
