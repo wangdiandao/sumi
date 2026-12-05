@@ -58,7 +58,8 @@ Explicitly not adopted: `gpui-shell` (JavaScript extension runtime; a plugin mar
 | HTML | `html5ever` | `0.40` | Parsing the raw-HTML safe subset, converting pasted HTML to Markdown |
 | Export layout | `parley` + `fontique` | `0.14` | Headless text layout and font fallback for export and printing |
 | PDF | `krilla` + `krilla-svg` | `0.8` | Searchable text, heading bookmarks, metadata, embedded SVG math and diagrams |
-| Raster | `resvg` / `tiny-skia` / `image` | `0.50` / `0.12` / `0.25` | Image export, SVG rasterization, image decoding and size probing |
+| Raster | `resvg` / `tiny-skia` / `image` | `0.47` / `0.12` / `0.25` | Image export, SVG rasterization, image decoding and size probing (reason for `0.47`: it is the `resvg` / `usvg` line `krilla-svg 0.8` is built on, so one parsed SVG tree feeds both the PDF and the raster output) |
+| Glyph outlines | `skrifa` | `0.49` | Glyph outlines of the fonts `parley` chose when rasterizing the export layout, and variable-font axis values for the PDF (reason: same `read-fonts` line as `fontique 0.14`; `tiny-skia` has no text rendering) |
 | Spell checking | `spellbook` + `whatlang` | `0.4` / `0.18` | Hunspell-compatible dictionaries, on-demand dictionary downloads, automatic language detection |
 | Clipboard | GPUI clipboard + `arboard` | `3.7` | Plain text/images through GPUI; the HTML rich-text flavor through `arboard` |
 | Single instance | `interprocess` | `2.4` | Forwarding launch arguments over a local socket / named pipe |
@@ -224,6 +225,7 @@ Constraints:
 - The save barrier only requires editing-surface text to be committed and the model to agree with the text; the export barrier additionally waits for visual resources ([Content-ready barriers](design/document.md#content-ready-barriers)).
 - Draft backup is always on and stored in the user data directory; cleanup only touches files that are recorded in a manifest, live in an application-managed directory, and are not referenced by a current task ([Cancellation and cleanup](design/rendering.md#cancellation-cleanup)).
 - File watching is based on `notify` with event sequence numbers; `.textpack` does not participate in external-modification detection ([Directory and archive containers](design/document.md#directory-archive-containers)).
+- Containers: `sumi-workspace` owns the `.textbundle` / `.textpack` formats; `sumi-persist` owns the session and save flow and reaches the formats through its `ContainerIo` trait, which `sumi-app` implements on top of `sumi-workspace` (the DAG has no `sumi-persist` → `sumi-workspace` edge). A container session's document path is the container; the body member is read and written atomically; `.textpack` is extracted into a `TempRegistry` job under the application temporary directory and repacked over the archive with an atomic replace. The disk baseline is the body member's for `.textbundle` (external-modification checks compare the body) and the archive's for `.textpack` (recorded only; never reported as modified).
 
 <a id="multi-window-sync"></a>
 
@@ -301,7 +303,7 @@ A few mechanisms in the product specification assume browser / Electron technolo
 | Math and diagrams | RaTeX, merman, `pulldown-latex` | Numbering / reference / macro layer, native `flow` / `sequence` ports |
 | Code highlighting | `syntect` + `two-face`, tree-sitter grammars | Language registry and aliases ([Languages and aliases](design/editing.md#languages-aliases)) |
 | Search and files | `ignore`, `grep-searcher`, `fancy-regex`, `notify`, `trash`, `zip` | Budget control, sorting, container reading and writing |
-| Export | `parley`, `fontique`, `krilla`, `resvg`, `tiny-skia`, `image`, `html5ever`, Pandoc | Paged layout, export profiles, and Pandoc native generation |
+| Export | `parley`, `fontique`, `krilla`, `resvg`, `tiny-skia`, `skrifa`, `image`, `html5ever`, Pandoc | Paged layout, export profiles, and Pandoc native generation |
 | Spelling | `spellbook`, `whatlang` | Dictionary management and the user dictionary |
 | Platform integration | `interprocess`, `arboard`, `directories`, `ureq`, `objc2` | Single-instance forwarding, the host capability contract, updates |
 | Observability and internationalization | The `tracing` family, `rust-i18n` | Log redaction |

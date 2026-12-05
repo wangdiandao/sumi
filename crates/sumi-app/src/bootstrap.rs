@@ -69,9 +69,11 @@ pub fn run() -> ExitCode {
         .as_ref()
         .and_then(|d| sumi_persist::DraftStore::system(d).ok())
         .map(|(store, _)| store);
-    if let Some(d) = &dirs {
-        let _ = sumi_persist::TempRegistry::system(d);
-    }
+    // The registry also owns `.textpack` extraction directories.
+    let temp = dirs
+        .as_ref()
+        .and_then(|d| sumi_persist::TempRegistry::system(d).ok())
+        .map(|(registry, _)| std::sync::Arc::new(registry));
 
     // The bundled SVG icon set (A20).
     gpui_kit::application()
@@ -84,7 +86,12 @@ pub fn run() -> ExitCode {
                 .map(|f| std::borrow::Cow::Borrowed(f.data))
                 .collect();
             let _ = cx.text_system().add_fonts(fonts);
-            let state = AppState::new(prefs, dirs, themes, recent, keymap, drafts);
+            let mut state = AppState::new(prefs, dirs, themes, recent, keymap, drafts);
+            if let (Some(d), Some(temp)) = (&state.dirs, temp) {
+                let support = crate::containers::support(d, temp);
+                state.persistence =
+                    std::sync::Arc::new(sumi_persist::Persistence::new().with_containers(support));
+            }
             crate::theme::apply_ui(&state.theme, None, cx);
             cx.bind_keys(sumi_editor::bindings());
             let bindings = commands::bindings(&state.keymap, cx);

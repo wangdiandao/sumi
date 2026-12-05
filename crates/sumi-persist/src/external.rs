@@ -108,6 +108,10 @@ impl<F: FileSystem> Persistence<F> {
 
     /// "File → Reload from Disk": reads the file regardless of the
     /// baseline. Untitled documents fail with [`PersistError::NoPath`].
+    ///
+    /// A container reads its body member (for a `.textpack`, the extracted
+    /// working copy) and keeps the container as the document path; a
+    /// `.textpack` keeps its archive baseline.
     pub fn read_for_reload(
         &self,
         session: &Session,
@@ -115,8 +119,17 @@ impl<F: FileSystem> Persistence<F> {
     ) -> Result<DiskReload, PersistError> {
         let doc = session.document();
         let path = doc.path().cloned().ok_or(PersistError::NoPath)?;
-        let mut loaded = self.load(&path, options)?;
+        let source = session.text_source().unwrap_or(&path).to_path_buf();
+        let mut loaded = self.load(&source, options)?;
         loaded.warnings.clear();
+        if let Some(container) = session.container() {
+            loaded.info.canonical_path = Some(path.clone());
+            if container.format() == crate::ContainerFormat::TextPack
+                && let Some(baseline) = session.baseline()
+            {
+                loaded.baseline = baseline.clone();
+            }
+        }
         Ok(DiskReload {
             document: doc.id(),
             epoch: doc.epoch(),

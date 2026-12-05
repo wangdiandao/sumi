@@ -12,6 +12,7 @@ rust_i18n::i18n!("locales", fallback = "en-US");
 
 mod bootstrap;
 mod commands;
+mod containers;
 mod features;
 mod session;
 mod settings;

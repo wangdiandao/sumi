@@ -40,6 +40,7 @@ mod watch;
 pub use bundle::{
     ASSETS_DIR, BODY_STEM, BundleError, ExtractedTextPack, INFO_JSON, clean_unreferenced_assets,
     create_text_bundle, default_info, ensure_info, extract_textpack, find_body, repack_textpack,
+    textpack_members,
 };
 pub use file_types::{
     ContainerKind, EntryKind, FILE_LIST_MAX_BYTES, FILE_TOO_LARGE_BYTES, MARKDOWN_EXTENSIONS,
