@@ -646,6 +646,11 @@ impl SumiWindow {
     /// (forced on with autosave), otherwise the user is asked first
     /// (`docs/design/workspace.md#autosave`).
     pub fn switch_to(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<'_, Self>) {
+        // A non-Markdown file opens in a preview window; this document stays.
+        if crate::features::file_preview::is_preview_path(&path, cx) {
+            cx.defer(move |cx| crate::bootstrap::open_path(&path, None, cx));
+            return;
+        }
         if self.path(cx).as_deref() == Some(path.as_path()) {
             self.apply_reveal(cx);
             self.focus_editor(window, cx);

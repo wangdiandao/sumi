@@ -24,3 +24,4 @@ See [versioning and releases](docs/release.md) for the version policy, the versi
 - Articles view (Primary+Shift+2): the workspace files as a flat list with excerpts and modified times; toggle and New File in the sidebar bottom bar.
 - Paper, Folio and Journal themes.
 - The same file can be open in several windows (Open in New Window); edits appear in the other windows and a save in one leaves the others saved. View > Switch Between Open Documents (Primary+Tab).
+- Non-Markdown text and code files (such as `.js`, `.json`, `.rs`) open in a read-only code view with syntax highlighting and line numbers; other files open in their system application.
