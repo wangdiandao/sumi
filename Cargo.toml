@@ -23,6 +23,7 @@ sumi-host = { path = "crates/sumi-host" }
 sumi-workspace = { path = "crates/sumi-workspace" }
 sumi-persist = { path = "crates/sumi-persist" }
 sumi-render = { path = "crates/sumi-render" }
+sumi-net = { path = "crates/sumi-net" }
 
 # UI framework (docs/architecture.md#tech-stack): the only GPUI entry point
 gpui-kit = "=0.12.0"

@@ -24,3 +24,6 @@ See [versioning and releases](docs/release.md) for the version policy, the versi
 - Articles view (Primary+Shift+2): the workspace files as a flat list with excerpts and modified times; toggle and New File in the sidebar bottom bar.
 - Paper, Folio and Journal themes.
 - The same file can be open in several windows (Open in New Window); edits appear in the other windows and a save in one leaves the others saved. View > Switch Between Open Documents (Primary+Tab).
+- Welcome page on the first launch to choose the interface language; Help > Welcome reopens it.
+- Update checks against the project's GitHub Releases: automatic shortly after launch and daily (on by default, optionally including pre-releases), and Help > Check for Updates. The update window shows the release notes with Download, Skip This Version and Remind Me Later; on Windows the installer is downloaded, its SHA-256 verified, installed silently and Sumi restarts.
+- Help menu: bundled Quick Start, Markdown Reference, Install and Use Pandoc, Custom Themes, Use Images, Data Recovery and Version Control, Credits and Change Log documents; Project Website, Source Repository, Feedback and About.

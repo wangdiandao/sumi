@@ -114,6 +114,27 @@ const VIEW: &[&str] = &[
     "-",
     "view.fullscreen",
 ];
+const HELP: &[&str] = &[
+    "help.whats_new",
+    "-",
+    "help.quick_start",
+    "help.markdown_reference",
+    "help.pandoc",
+    "help.custom_themes",
+    "help.images",
+    "help.recovery",
+    "-",
+    "help.credits",
+    "help.changelog",
+    "-",
+    "help.website",
+    "help.repository",
+    "help.feedback",
+    "-",
+    "help.check_updates",
+    "help.welcome",
+    "help.about",
+];
 
 /// Editor commands that map to `sumi-editor` actions instead of [`Run`].
 fn editor_action(id: &str) -> Option<Box<dyn Action>> {
@@ -140,7 +161,7 @@ fn action_for(id: &str) -> Option<Box<dyn Action>> {
 }
 
 fn implemented() -> impl Iterator<Item = &'static str> {
-    [FILE, EDIT, PARAGRAPH, FORMAT, VIEW]
+    [FILE, EDIT, PARAGRAPH, FORMAT, VIEW, HELP]
         .into_iter()
         .flat_map(|m| m.iter().copied())
         .flat_map(|e| {
@@ -308,6 +329,7 @@ pub fn menus(recent: &[PathBuf], themes: &[(String, String)], current_theme: &st
             items: theme_items,
             disabled: false,
         },
+        menu("menu.help", HELP),
     ]
 }
 

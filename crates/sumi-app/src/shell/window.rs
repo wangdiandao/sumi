@@ -165,6 +165,11 @@ impl SumiWindow {
         self.write(None, window, cx)
     }
 
+    /// Whether the document has unsaved changes.
+    pub fn is_dirty(&self, cx: &App) -> bool {
+        self.editor.read(cx).document().is_dirty()
+    }
+
     /// Focuses the editor.
     pub fn focus_editor(&self, window: &mut Window, cx: &mut App) {
         let handle = self.editor.read(cx).focus_handle(cx);
@@ -508,6 +513,7 @@ impl SumiWindow {
             }
             "file.open_folder" => self.prompt_open_folder(window, cx),
             "file.quick_open" => self.open_quick_open(window, cx),
+            help if help.starts_with("help.") => crate::features::help::run(help, window, cx),
             _ => {}
         }
     }
