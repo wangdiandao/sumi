@@ -23,4 +23,5 @@ See [versioning and releases](docs/release.md) for the version policy, the versi
 - Open and save TextBundle and TextPack documents: the container opens as one document, attachments that the text no longer references are backed up and removed on save, and Save As can create either container.
 - Articles view (Primary+Shift+2): the workspace files as a flat list with excerpts and modified times; toggle and New File in the sidebar bottom bar.
 - Paper, Folio and Journal themes.
+- The same file can be open in several windows (Open in New Window); edits appear in the other windows and a save in one leaves the others saved. View > Switch Between Open Documents (Primary+Tab).
 - Preferences window (File > Preferences, Primary+,) with the Files, Editor, Image, Markdown, Appearance and General groups, search, changes saved at once and applied live where possible; File Settings window (File > Properties) that writes title, author, code language, line ending, image paths and PDF/HTML fields into the file's front matter.

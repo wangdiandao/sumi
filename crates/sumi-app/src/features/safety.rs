@@ -42,6 +42,9 @@ pub struct DocSafety {
     asking: bool,
     /// Autosave failure already reported for the current content.
     failure_shown: bool,
+    /// Edits replayed from another window: they neither autosave nor back
+    /// up here (the source window does), so the file is not written twice.
+    ignored_changes: usize,
     _subscription: Subscription,
 }
 
@@ -75,6 +78,10 @@ impl DocSafety {
         let subscription =
             cx.subscribe_in(&editor, window, |this, _, ev: &EditorEvent, window, cx| {
                 if matches!(ev, EditorEvent::Edited) {
+                    if this.ignored_changes > 0 {
+                        this.ignored_changes -= 1;
+                        return;
+                    }
                     let now = AppState::get(cx).now_ms();
                     this.failure_shown = false;
                     this.scheduler.on_change(now);
@@ -100,6 +107,7 @@ impl DocSafety {
             stat,
             asking: false,
             failure_shown: false,
+            ignored_changes: 0,
             _subscription: subscription,
         };
         this.arm(window, cx);
@@ -162,6 +170,16 @@ impl DocSafety {
             }
             _ => {}
         }
+    }
+
+    /// The next edit comes from another window (see `ignored_changes`).
+    pub fn ignore_next_change(&mut self) {
+        self.ignored_changes += 1;
+    }
+
+    /// The announced synchronized edit did not apply.
+    pub fn clear_ignored_change(&mut self) {
+        self.ignored_changes = self.ignored_changes.saturating_sub(1);
     }
 
     /// The document's file was saved by this window: remember its metadata
