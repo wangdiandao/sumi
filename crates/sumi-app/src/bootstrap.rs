@@ -73,27 +73,30 @@ pub fn run() -> ExitCode {
         let _ = sumi_persist::TempRegistry::system(d);
     }
 
-    gpui_kit::application().run(move |cx| {
-        gpui_kit::init(cx);
-        let state = AppState::new(prefs, dirs, themes, recent, keymap, drafts);
-        crate::theme::apply_ui(&state.theme, None, cx);
-        cx.bind_keys(sumi_editor::bindings());
-        let bindings = commands::bindings(&state.keymap, cx);
-        cx.bind_keys(bindings);
-        cx.set_global(state);
-        refresh_menus(cx);
-        handle_launch(&request, cx);
-        cx.defer(offer_recovery);
-        if let Some(primary) = primary {
-            listen_for_launches(*primary, cx);
-        }
-        cx.on_window_closed(|cx, _| {
-            if cx.windows().is_empty() {
-                cx.quit();
+    // The bundled SVG icon set (A20).
+    gpui_kit::application()
+        .with_assets(gpui_kit::assets::Assets)
+        .run(move |cx| {
+            gpui_kit::init(cx);
+            let state = AppState::new(prefs, dirs, themes, recent, keymap, drafts);
+            crate::theme::apply_ui(&state.theme, None, cx);
+            cx.bind_keys(sumi_editor::bindings());
+            let bindings = commands::bindings(&state.keymap, cx);
+            cx.bind_keys(bindings);
+            cx.set_global(state);
+            refresh_menus(cx);
+            handle_launch(&request, cx);
+            cx.defer(offer_recovery);
+            if let Some(primary) = primary {
+                listen_for_launches(*primary, cx);
             }
-        })
-        .detach();
-    });
+            cx.on_window_closed(|cx, _| {
+                if cx.windows().is_empty() {
+                    cx.quit();
+                }
+            })
+            .detach();
+        });
     ExitCode::SUCCESS
 }
 

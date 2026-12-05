@@ -25,6 +25,9 @@ pub struct Workspace {
     rows: Rc<Vec<TreeRow>>,
     scan: Option<Task<()>>,
     watch: Option<Task<()>>,
+    /// Whether changes on disk are watched (off in headless tests, where a
+    /// never-ending watcher would keep the executor busy).
+    watching: bool,
 }
 
 impl EventEmitter<WorkspaceChanged> for Workspace {}
@@ -37,6 +40,7 @@ impl Workspace {
             rows: Rc::default(),
             scan: None,
             watch: None,
+            watching: true,
         }
     }
 
@@ -116,6 +120,10 @@ impl Workspace {
                 };
             }
         }));
+        if !self.watching {
+            cx.emit(WorkspaceChanged);
+            return;
+        }
         self.watch = Some(cx.spawn(async move |this, cx| {
             let Ok(mut watcher) = cx
                 .background_spawn(async move { WorkspaceWatcher::start(&root, show_hidden) })
@@ -206,5 +214,73 @@ impl Workspace {
         );
         cx.emit(WorkspaceChanged);
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::Workspace;
+    use crate::shell::state::AppState;
+    use gpui_kit::{AppContext as _, Entity, TestAppContext};
+
+    fn state() -> AppState {
+        AppState::new(
+            sumi_config::Preferences::default(),
+            None,
+            sumi_theme::ThemeRegistry::builtin(),
+            sumi_workspace::RecentItems::default(),
+            sumi_config::Keymap::new(&std::collections::BTreeMap::new()),
+            None,
+        )
+    }
+
+    fn names(ws: &Entity<Workspace>, cx: &mut TestAppContext) -> Vec<(usize, String)> {
+        cx.read(|cx| {
+            ws.read(cx)
+                .rows()
+                .iter()
+                .map(|r| (r.level, r.name.clone()))
+                .collect()
+        })
+    }
+
+    #[gpui_kit::test]
+    fn folder_scan_fills_the_tree_and_folders_expand(cx: &mut TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("sub")).unwrap();
+        std::fs::create_dir_all(dir.path().join(".hidden")).unwrap();
+        std::fs::write(dir.path().join("b.md"), "# B").unwrap();
+        std::fs::write(dir.path().join("a.md"), "# A").unwrap();
+        std::fs::write(dir.path().join("sub").join("c.md"), "# C").unwrap();
+        std::fs::write(dir.path().join(".hidden").join("h.md"), "x").unwrap();
+        cx.update(|cx| cx.set_global(state()));
+        let ws = cx.new(|_| Workspace {
+            watching: false,
+            ..Workspace::new()
+        });
+        let root = dir.path().to_path_buf();
+        ws.update(cx, |w, cx| w.open(root, cx));
+        cx.run_until_parked();
+        // Folders first, natural order; dot entries are hidden.
+        assert_eq!(
+            names(&ws, cx),
+            [
+                (0, "sub".to_owned()),
+                (0, "a.md".to_owned()),
+                (0, "b.md".to_owned())
+            ]
+        );
+        let sub = dir.path().join("sub");
+        ws.update(cx, |w, cx| w.toggle(&sub, cx));
+        assert_eq!(names(&ws, cx)[1], (1, "c.md".to_owned()));
+        let mut docs = cx.read(|cx| ws.read(cx).documents());
+        docs.sort();
+        assert_eq!(docs.len(), 3);
+        assert!(
+            docs.iter()
+                .all(|p| !p.to_string_lossy().contains(".hidden"))
+        );
     }
 }

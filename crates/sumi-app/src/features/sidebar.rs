@@ -104,12 +104,14 @@ impl Sidebar {
     }
 
     fn render_tabs(&self, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let tab = |id: &'static str, label: String, active: bool| {
+        let underline = cx.theme().foreground;
+        let tab = move |id: &'static str, label: String, active: bool| {
             div()
                 .id(id)
                 .px_2()
                 .py_1()
                 .cursor_pointer()
+                .border_color(underline)
                 .when(active, |d| d.font_weight(FontWeight::BOLD).border_b_2())
                 .child(label)
         };
