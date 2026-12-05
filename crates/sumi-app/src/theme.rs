@@ -31,7 +31,7 @@ const UI_FONT_SIZE: f32 = 16.;
 const UI_MONO_FONT_SIZE: f32 = 13.;
 
 /// A fixed interface metric given in pixels at 100 % zoom, in rems so that
-/// it follows the interface zoom (A23).
+/// it follows the interface zoom (A24).
 pub fn ui_px(pixels: f32) -> Rems {
     rems(pixels / UI_FONT_SIZE)
 }
@@ -39,7 +39,7 @@ pub fn ui_px(pixels: f32) -> Rems {
 /// Applies a theme to the UI controls (gpui-component) of all windows.
 /// `zoom` scales the UI font size, which is the window rem size, so every
 /// rem-based metric follows the interface zoom
-/// (`docs/design/interface.md#zoom`, A23).
+/// (`docs/design/interface.md#zoom`, A24).
 pub fn apply_ui(theme: &Theme, zoom: f32, window: Option<&mut Window>, cx: &mut App) {
     let mut colors = serde_json::to_value(&theme.colors).unwrap_or_default();
     if let Some(map) = colors.as_object_mut() {
@@ -81,7 +81,7 @@ pub fn window_style(window_width: f32, cx: &App) -> EditorStyle {
 
 /// The editor style snapshot for a theme at a given window width and
 /// interface zoom: the body lays out as if the window were `1 / zoom` as
-/// wide, then every body metric is scaled by `zoom` (A23).
+/// wide, then every body metric is scaled by `zoom` (A24).
 pub fn editor_style(theme: &Theme, zoom: f32, window_width: f32, cx: &App) -> EditorStyle {
     let window_width = window_width / zoom;
     let mut style = EditorStyle::from_app(cx);

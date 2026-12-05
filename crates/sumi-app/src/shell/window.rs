@@ -838,24 +838,6 @@ impl SumiWindow {
                         }
                     }
                 }
-                // Windows showing the same file adopt this save (no second
-                // write).
-                if let Some(path) = self.path(cx) {
-                    let text = self.editor.read(cx).document().text().to_owned();
-                    let baseline = self.with_session(cx, |s| s.baseline().cloned()).flatten();
-                    if let Some(baseline) = baseline {
-                        for (handle, view) in crate::shell::sync::peers(&path, cx.entity_id(), cx) {
-                            let (baseline, text) = (baseline.clone(), text.clone());
-                            cx.defer(move |cx| {
-                                let _ = handle.update(cx, |_, window, cx| {
-                                    view.update(cx, |v, cx| {
-                                        v.adopt_save(baseline, &text, window, cx)
-                                    });
-                                });
-                            });
-                        }
-                    }
-                }
                 if let Some(p) = self.path(cx) {
                     cx.update_global::<AppState, _>(|s, _| s.record_recent(&p));
                     // App-wide refreshes touch every window, this one included,
