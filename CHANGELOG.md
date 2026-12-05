@@ -14,3 +14,5 @@ See [versioning and releases](docs/release.md) for the version policy, the versi
 - Single instance: launching Sumi again forwards the files to the running instance.
 - Clean and Midnight themes, remembered across launches.
 - Simplified Chinese and English UI, following the system language by default.
+- Draft backups of unsaved work, optional autosave (Preferences, off by default), and recovery of unsaved documents after an abnormal exit; "Don't Save" keeps the draft.
+- Files changed by other programs reload automatically when there is nothing unsaved, or after confirmation; File > Reload from Disk. Both can be undone.

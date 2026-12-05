@@ -50,6 +50,8 @@ pub const FORWARD_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Delay between connection attempts while the primary is not reachable yet.
 const RETRY_INTERVAL: Duration = Duration::from_millis(50);
+/// How long binding retries while a previous primary's pipe is torn down.
+const REBIND_TIMEOUT: Duration = Duration::from_millis(1000);
 
 /// How long the primary waits for a connected client to send its request
 /// (where the platform supports socket timeouts).
@@ -322,9 +324,24 @@ impl PrimaryInstance {
         if let Some(path) = name.endpoint.socket.file() {
             platform::remove_stale_socket(path)?;
         }
-        let listener = ListenerOptions::new()
-            .name(name.endpoint.socket.to_name()?)
-            .create_sync()?;
+        // Right after a previous primary shut down, Windows may still hold
+        // its pipe instance and refuse a new first instance with "access
+        // denied"; that clears within moments, so retry briefly.
+        let deadline = Instant::now() + REBIND_TIMEOUT;
+        let listener = loop {
+            match ListenerOptions::new()
+                .name(name.endpoint.socket.to_name()?)
+                .create_sync()
+            {
+                Ok(listener) => break listener,
+                Err(e)
+                    if e.kind() == io::ErrorKind::PermissionDenied && Instant::now() < deadline =>
+                {
+                    thread::sleep(RETRY_INTERVAL);
+                }
+                Err(e) => return Err(e.into()),
+            }
+        };
         Ok(Self {
             name,
             listener,

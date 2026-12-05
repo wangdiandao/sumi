@@ -12,6 +12,7 @@ mod barrier;
 mod cache;
 mod clock;
 mod dirty;
+pub mod diagram;
 pub mod math;
 mod presentation;
 mod schedule;

@@ -46,10 +46,45 @@ pretty_assertions = "1"
 emojis = "0.9"
 rust-i18n = "4.2"
 sys-locale = "0.3"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 interprocess = "2.4"
 ignore = "0.4"
+notify = "9"
+trash = "5"
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 grep-searcher = "0.1"
 grep-matcher = "0.1"
+ureq = { version = "3.5", default-features = false, features = ["rustls"] }
+spellbook = "0.4"
+whatlang = "0.18"
+# Diagrams: only the Mermaid families listed in docs/design/rendering.md#syntax-entry-points-supported-set
+merman = { version = "0.11", default-features = false, features = [
+    "svg",
+    "layout-cytoscape",
+    "layout-elk",
+    "diagram-architecture",
+    "diagram-block",
+    "diagram-c4",
+    "diagram-class",
+    "diagram-er",
+    "diagram-flowchart",
+    "diagram-gantt",
+    "diagram-git-graph",
+    "diagram-journey",
+    "diagram-kanban",
+    "diagram-mindmap",
+    "diagram-packet",
+    "diagram-pie",
+    "diagram-quadrant-chart",
+    "diagram-radar",
+    "diagram-requirement",
+    "diagram-sankey",
+    "diagram-sequence",
+    "diagram-state",
+    "diagram-timeline",
+    "diagram-treemap",
+    "diagram-xychart",
+] }
 ratex-parser = "0.1.16"
 ratex-layout = "0.1.16"
 ratex-svg = { version = "0.1.16", features = ["embed-fonts"] }
