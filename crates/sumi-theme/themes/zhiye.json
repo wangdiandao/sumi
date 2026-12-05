@@ -1,0 +1,70 @@
+{
+  // Paper (纸页): beige paper, serif body (docs/design/interface.md#five-built-themes).
+  "name": "Paper",
+  "mode": "light",
+  "colors": {
+    "background": "#f3f2ee",
+    "foreground": "#1f0909",
+    "muted.foreground": "#6b6560",
+    "border": "#d8d5cc",
+    "link": "#065588",
+    "primary.background": "#065588",
+    "primary.foreground": "#ffffff",
+    "sidebar.background": "#e9e7e1",
+    "sidebar.foreground": "#1f0909",
+    "list.active.background": "#dcd9d0",
+    "list.active.border": "#065588",
+    "list.hover.background": "#e3e1da",
+    "markup.foreground": "#a49f94",
+    "selection.background": "#c9dbe8",
+    "code.background": "#e8e6e0",
+    "danger.background": "#c0392b",
+    "warning.background": "#c88a12",
+    "success.background": "#4a8a3c",
+    "focus.blurText": "#c5c1b6"
+  },
+  "fonts": {
+    "body": ["PT Serif", "serif"],
+    // Headings use the body fonts.
+    "heading": null,
+    "monospace": ["Consolas", "Menlo", "DejaVu Sans Mono", "Courier New"]
+  },
+  "typography": {
+    "rootFontSize": 16,
+    "lineHeight": 1.5,
+    "codeFontSize": 0.9,
+    "bodyAlign": "left",
+    "rootFontSizeBreakpoints": [],
+    "headings": {
+      // H1 in regular weight with a rule below.
+      "h1": { "size": 1.875, "weight": 400, "align": "left", "italic": false, "divider": "full" },
+      "h2": { "size": 1.5, "weight": 700, "align": "left", "italic": false, "divider": "none" },
+      "h3": { "size": 1.25, "weight": 700, "align": "left", "italic": false, "divider": "none" },
+      "h4": { "size": 1.1, "weight": 700, "align": "left", "italic": false, "divider": "none" },
+      "h5": { "size": 1.0, "weight": 700, "align": "left", "italic": false, "divider": "none" },
+      "h6": { "size": 1.0, "weight": 700, "align": "left", "italic": false, "divider": "none" }
+    }
+  },
+  "layout": {
+    "bodyMaxWidth": "40em",
+    "bodyMaxWidthBreakpoints": [
+      { "minWindowWidth": 1400, "maxWidth": 914 }
+    ],
+    "sidebar.width": 270,
+    "sidebar.narrowWidth": 240
+  },
+  "blocks": {
+    "blockquote.ruleWidth": 3,
+    "blockquote.italic": true,
+    "codeBlock.padding": 8,
+    "table.gridWidth": 1,
+    "hr.thickness": 1
+  },
+  "diagram": {
+    "mermaidTheme": "neutral",
+    "mermaidSequenceNumbers": false,
+    "mermaidFlowchartCurve": "basis",
+    "mermaidGantt": {},
+    "sequenceTheme": "simple"
+  }
+}
