@@ -33,6 +33,10 @@ pub struct SumiWindow {
     show_sidebar: bool,
     sidebar_width: f32,
     quick_open: Option<(Entity<QuickOpen>, Subscription)>,
+    /// Text last exchanged with other windows showing the same file.
+    sync_text: String,
+    /// Pending full-text compensation.
+    full_sync: Option<Task<()>>,
     /// Range to select once the window shows this file (search result).
     reveal_after_switch: Option<(PathBuf, std::ops::Range<usize>)>,
     find_bar: Option<(Entity<FindBar>, Subscription)>,
@@ -68,7 +72,7 @@ impl SumiWindow {
                     SidebarEvent::Open(path) => this.switch_to(path.clone(), window, cx),
                     SidebarEvent::OpenInNewWindow(path) => {
                         let path = path.clone();
-                        cx.defer(move |cx| crate::bootstrap::open_path(&path, None, cx));
+                        cx.defer(move |cx| crate::bootstrap::open_in_new_window(&path, cx));
                     }
                     SidebarEvent::Renamed(from, to) => {
                         // The open document follows a rename of itself or
@@ -102,7 +106,7 @@ impl SumiWindow {
                 },
             ),
         ];
-        let this = Self {
+        let mut this = Self {
             editor,
             menu_bar,
             status_bar,
@@ -113,12 +117,52 @@ impl SumiWindow {
             sidebar_width,
             quick_open: None,
             reveal_after_switch: None,
+            sync_text: String::new(),
+            full_sync: None,
             find_bar: None,
             show_status_bar: true,
             _subscriptions: subs,
         };
         this.update_title(window, cx);
+        this.sync_text = this.editor.read(cx).document().text().to_owned();
         this
+    }
+
+    #[cfg(test)]
+    pub(crate) fn editor_text(&self, cx: &App) -> String {
+        self.editor.read(cx).document().text().to_owned()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_dirty_for_test(&self, cx: &App) -> bool {
+        self.editor.read(cx).document().is_dirty()
+    }
+
+    /// Inserts text at the end as a typing edit (tests).
+    #[cfg(test)]
+    pub(crate) fn type_for_test(&mut self, text: &str, cx: &mut Context<'_, Self>) {
+        self.editor.update(cx, |e, cx| {
+            let doc = e.document();
+            let at = doc.text().trim_end_matches('\n').chars().count();
+            let req = sumi_document::EditRequest {
+                base_revision: doc.revision(),
+                edits: vec![sumi_document::TextEdit::insert(at, text)],
+                selection_after: sumi_document::Selection::caret(at + text.chars().count()),
+                origin: sumi_document::Origin::Typing,
+                merge: None,
+                replaces_document: false,
+            };
+            e.apply(req, cx).unwrap();
+        });
+    }
+
+    #[cfg(test)]
+    pub(crate) fn save_for_test(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) -> bool {
+        self.write(None, window, cx)
     }
 
     /// Focuses the editor.
@@ -160,6 +204,8 @@ impl SumiWindow {
         self.find_bar = None;
         self.editor = editor;
         self.update_title(window, cx);
+        self.sync_text = self.editor.read(cx).document().text().to_owned();
+        self.full_sync = None;
         self.focus_editor(window, cx);
         self.apply_reveal(cx);
         cx.notify();
@@ -234,10 +280,123 @@ impl SumiWindow {
         match ev {
             EditorEvent::Edited | EditorEvent::ModeChanged(_) => {
                 self.update_title(window, cx);
+                self.send_edit(cx);
                 cx.notify();
             }
             EditorEvent::SelectionChanged | EditorEvent::Hint(_) => {}
         }
+    }
+
+    // ----- same-document synchronization ------------------------------------
+
+    /// Sends this window's latest edit to the windows showing the same file
+    /// and schedules the full-text compensation. Replayed edits leave the
+    /// text equal to `sync_text`, so they are never sent back.
+    fn send_edit(&mut self, cx: &mut Context<'_, Self>) {
+        let text = self.editor.read(cx).document().text().to_owned();
+        if text == self.sync_text {
+            return;
+        }
+        let Some(path) = self.path(cx) else {
+            self.sync_text = text;
+            return;
+        };
+        let (start, old_end, replacement) = sumi_document::minimal_diff(&self.sync_text, &text);
+        let edit = sumi_document::TextEdit::new(start..old_end, replacement);
+        self.sync_text = text;
+        let peers = crate::shell::sync::peers(&path, cx.entity_id(), cx);
+        if peers.is_empty() {
+            return;
+        }
+        for (handle, view) in peers {
+            let edit = edit.clone();
+            cx.defer(move |cx| {
+                let _ = handle.update(cx, |_, _, cx| {
+                    view.update(cx, |v, cx| v.receive_edit(edit, cx));
+                });
+            });
+        }
+        self.full_sync = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(crate::shell::sync::FULL_SYNC_DELAY)
+                .await;
+            this.update(cx, |this, cx| this.send_full_text(cx)).ok();
+        }));
+    }
+
+    fn send_full_text(&mut self, cx: &mut Context<'_, Self>) {
+        let Some(path) = self.path(cx) else {
+            return;
+        };
+        let text = self.editor.read(cx).document().text().to_owned();
+        for (handle, view) in crate::shell::sync::peers(&path, cx.entity_id(), cx) {
+            let text = text.clone();
+            cx.defer(move |cx| {
+                let _ = handle.update(cx, |_, _, cx| {
+                    view.update(cx, |v, cx| v.receive_full_text(&text, cx));
+                });
+            });
+        }
+    }
+
+    /// Replays a peer's edit through this window's undo stack. An edit that
+    /// does not apply (this window diverged) is dropped; the full-text
+    /// message that follows restores consistency.
+    pub fn receive_edit(&mut self, edit: sumi_document::TextEdit, cx: &mut Context<'_, Self>) {
+        if self.editor.read(cx).document().text() != self.sync_text {
+            return;
+        }
+        self.apply_sync(vec![edit], cx);
+    }
+
+    /// Full-text compensation: adopt the peer's text when it differs.
+    pub fn receive_full_text(&mut self, text: &str, cx: &mut Context<'_, Self>) {
+        let current = self.editor.read(cx).document().text().to_owned();
+        if current == text {
+            self.sync_text = current;
+            return;
+        }
+        let (start, old_end, replacement) = sumi_document::minimal_diff(&current, text);
+        self.apply_sync(
+            vec![sumi_document::TextEdit::new(start..old_end, replacement)],
+            cx,
+        );
+    }
+
+    fn apply_sync(&mut self, edits: Vec<sumi_document::TextEdit>, cx: &mut Context<'_, Self>) {
+        self.safety.0.update(cx, |s, _| s.ignore_next_change());
+        let applied = self.editor.update(cx, |e, cx| {
+            let doc = e.document();
+            let req = sumi_document::EditRequest {
+                base_revision: doc.revision(),
+                selection_after: doc.selection().mapped(&edits),
+                edits,
+                origin: sumi_document::Origin::WindowSync,
+                merge: None,
+                replaces_document: false,
+            };
+            e.apply(req, cx).is_ok()
+        });
+        // Keep the selection and scroll of this window; the text is now the
+        // shared one, so the resulting Edited event sends nothing back.
+        self.sync_text = self.editor.read(cx).document().text().to_owned();
+        if !applied {
+            self.safety.0.update(cx, |s, _| s.clear_ignored_change());
+        }
+    }
+
+    /// A peer saved the shared file: adopt its disk state without writing.
+    pub fn adopt_save(
+        &mut self,
+        baseline: sumi_persist::DiskBaseline,
+        text: &str,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        self.with_session(cx, |s| s.adopt_save(baseline, text));
+        self.safety.0.update(cx, |s, cx| s.saved(cx));
+        self.update_title(window, cx);
+        cx.notify();
     }
 
     fn display_name(&self, cx: &App) -> String {
@@ -309,6 +468,19 @@ impl SumiWindow {
                 cx.notify();
             }
             "view.fullscreen" => window.toggle_fullscreen(),
+            "view.switch_documents" => {
+                // Cycles through the windows (Primary+Tab).
+                let me = window.window_handle();
+                let windows: Vec<_> = AppState::get(cx).windows.iter().map(|(h, _)| *h).collect();
+                if let Some(ix) = windows.iter().position(|h| *h == me) {
+                    let next = windows[(ix + 1) % windows.len()];
+                    if next != me {
+                        cx.defer(move |cx| {
+                            let _ = next.update(cx, |_, window, _| window.activate_window());
+                        });
+                    }
+                }
+            }
             "view.toggle_sidebar" => {
                 self.show_sidebar = !self.show_sidebar;
                 cx.notify();
@@ -607,6 +779,42 @@ impl SumiWindow {
         match result {
             Ok(()) => {
                 self.safety.0.update(cx, |s, cx| s.saved(cx));
+                // Windows showing the same file adopt this save (no second
+                // write).
+                if let Some(path) = self.path(cx) {
+                    let text = self.editor.read(cx).document().text().to_owned();
+                    let baseline = self.with_session(cx, |s| s.baseline().cloned()).flatten();
+                    if let Some(baseline) = baseline {
+                        for (handle, view) in crate::shell::sync::peers(&path, cx.entity_id(), cx) {
+                            let (baseline, text) = (baseline.clone(), text.clone());
+                            cx.defer(move |cx| {
+                                let _ = handle.update(cx, |_, window, cx| {
+                                    view.update(cx, |v, cx| {
+                                        v.adopt_save(baseline, &text, window, cx)
+                                    });
+                                });
+                            });
+                        }
+                    }
+                }
+                // Windows showing the same file adopt this save (no second
+                // write).
+                if let Some(path) = self.path(cx) {
+                    let text = self.editor.read(cx).document().text().to_owned();
+                    let baseline = self.with_session(cx, |s| s.baseline().cloned()).flatten();
+                    if let Some(baseline) = baseline {
+                        for (handle, view) in crate::shell::sync::peers(&path, cx.entity_id(), cx) {
+                            let (baseline, text) = (baseline.clone(), text.clone());
+                            cx.defer(move |cx| {
+                                let _ = handle.update(cx, |_, window, cx| {
+                                    view.update(cx, |v, cx| {
+                                        v.adopt_save(baseline, &text, window, cx)
+                                    });
+                                });
+                            });
+                        }
+                    }
+                }
                 if let Some(p) = self.path(cx) {
                     cx.update_global::<AppState, _>(|s, _| s.record_recent(&p));
                     // App-wide refreshes touch every window, this one included,

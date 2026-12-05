@@ -486,3 +486,30 @@ fn existing_permissions_are_preserved() {
     let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode, 0o640);
 }
+
+/// Two windows show one file; the first saves. The second adopts the save
+/// without writing: clean when it holds the saved text, and no outside
+/// change is reported afterwards (`#same-document-synchronization`).
+#[test]
+fn second_window_adopts_a_save_made_elsewhere() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.md");
+    fs::write(&path, "A\n").unwrap();
+    let p = Persistence::new();
+    let mut first = open(&p, &path);
+    let mut second = open(&p, &path);
+    append(&mut first, "B");
+    append(&mut second, "B");
+    p.save(&mut first).unwrap();
+    let baseline = first.baseline().unwrap().clone();
+    let text = first.document().text().to_owned();
+    assert!(second.adopt_save(baseline.clone(), &text));
+    assert!(!second.document().is_dirty());
+    assert_eq!(p.check_disk(&second).unwrap(), Some(DiskStatus::Unchanged));
+
+    // A window that already diverged stays unsaved.
+    let mut third = open(&p, &path);
+    append(&mut third, "X");
+    assert!(!third.adopt_save(baseline, &text));
+    assert!(third.document().is_dirty());
+}
