@@ -42,9 +42,13 @@ const FILE: &[&str] = &[
     "file.save_as",
     "file.reload",
     "-",
+    "file.properties",
+    "-",
     "file.import",
     "|export",
     "file.print",
+    "-",
+    "file.preferences",
     "-",
     "file.close",
 ];

@@ -7929,6 +7929,7 @@ dependencies = [
  "sumi-host",
  "sumi-persist",
  "sumi-render",
+ "sumi-spell",
  "sumi-syntax",
  "sumi-text",
  "sumi-theme",

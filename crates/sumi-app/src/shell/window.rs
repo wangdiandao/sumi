@@ -133,7 +133,7 @@ impl SumiWindow {
             full_sync: None,
             find_bar: None,
             export,
-            show_status_bar: true,
+            show_status_bar: AppState::get(cx).prefs.appearance.show_status_bar,
             _subscriptions: subs,
         };
         this.update_title(window, cx);
@@ -286,6 +286,24 @@ impl SumiWindow {
         let width = f32::from(window.viewport_size().width);
         let style = crate::theme::editor_style(&AppState::get(cx).theme, width, cx);
         self.editor.update(cx, |e, cx| e.set_style(style, cx));
+    }
+
+    /// Applies changed Preferences to this window: the editing settings of
+    /// the document and, when `status_bar` is set, the status bar visibility.
+    pub fn apply_preferences(
+        &mut self,
+        status_bar: Option<bool>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let settings = crate::settings::edit_settings(&AppState::get(cx).prefs);
+        self.editor
+            .update(cx, |e, _| e.document_mut().set_settings(settings));
+        if let Some(show) = status_bar {
+            self.show_status_bar = show;
+        }
+        self.refresh_style(window, cx);
+        cx.notify();
     }
 
     fn on_editor_event(
@@ -575,6 +593,10 @@ impl SumiWindow {
             }
             "file.open_folder" => self.prompt_open_folder(window, cx),
             "file.quick_open" => self.open_quick_open(window, cx),
+            "file.preferences" => cx.defer(crate::features::preferences::open),
+            "file.properties" => {
+                crate::features::file_settings::open(self.editor.clone(), window, cx);
+            }
             _ => {}
         }
     }
