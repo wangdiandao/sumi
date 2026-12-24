@@ -90,8 +90,9 @@ fn toolbar_and_word_count_commands_show_their_panels(cx: &mut TestAppContext) {
     vcx.dispatch_action(Run("view.toolbar"));
     vcx.dispatch_action(Run("view.word_count"));
     vcx.run_until_parked();
-    assert!(vcx.debug_bounds("editor-toolbar").is_some());
-    assert!(vcx.debug_bounds("word-count").is_some());
+    let toolbar = vcx.debug_bounds("editor-toolbar").unwrap();
+    let words = vcx.debug_bounds("word-count").unwrap();
+    assert!(!toolbar.intersects(&words), "side by side");
     let state = cx.read(|cx| view.read(cx).session_state(cx));
     assert!(state.toolbar && state.word_count);
     // Source Code Mode hides both.

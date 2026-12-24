@@ -1094,4 +1094,26 @@ mod tests {
             assert!(menu.iter().all(|(id, _)| *id != last.id));
         });
     }
+
+    /// The long pages draw at every scroll position.
+    #[gpui_kit::test]
+    fn pages_scroll(cx: &mut TestAppContext) {
+        init(cx);
+        let (view, vcx) = cx.add_window_view(PreferencesWindow::new);
+        for key in ["files", "markdown", "export"] {
+            vcx.update(|window, cx| view.update(cx, |v, cx| v.show_page(key, window, cx)));
+            vcx.run_until_parked();
+            for dy in [-300., -300., -900., 5000.] {
+                vcx.simulate_event(gpui_kit::ScrollEvent {
+                    position: gpui_kit::point(gpui_kit::px(700.), gpui_kit::px(400.)),
+                    delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(
+                        gpui_kit::px(0.),
+                        gpui_kit::px(dy),
+                    )),
+                    ..Default::default()
+                });
+                vcx.run_until_parked();
+            }
+        }
+    }
 }

@@ -1246,14 +1246,8 @@ impl Render for SumiWindow {
         // The word-count popover and the toolbar float at the bottom; both
         // are hidden in Source Code Mode.
         if !source {
-            content = content.child(
-                div()
-                    .absolute()
-                    .right(crate::theme::ui_px(16.))
-                    .bottom(crate::theme::ui_px(8.))
-                    .child(self.word_count.clone()),
-            );
-            if AppState::get(cx).prefs.appearance.show_toolbar {
+            let toolbar = AppState::get(cx).prefs.appearance.show_toolbar;
+            if toolbar {
                 let zoom = AppState::get(cx).prefs.appearance.zoom;
                 let mut width = f32::from(window.viewport_size().width) / zoom;
                 if self.show_sidebar && !narrow {
@@ -1270,6 +1264,14 @@ impl Render for SumiWindow {
                         .child(crate::features::toolbar::render(&self.editor, width, cx)),
                 );
             }
+            // Above the toolbar when both are open.
+            content = content.child(
+                div()
+                    .absolute()
+                    .right(crate::theme::ui_px(16.))
+                    .bottom(crate::theme::ui_px(if toolbar { 64. } else { 8. }))
+                    .child(self.word_count.clone()),
+            );
         }
         // Export / print / import notifications: a banner at the top of the
         // content viewport, hidden while the find bar is open.
