@@ -430,3 +430,26 @@ fn save_as_converts_between_files_and_containers() {
     assert_eq!(fs::read_to_string(&plain).unwrap(), "![i](assets/i.png)\n");
     assert!(!work.exists());
 }
+
+/// Moving an open bundle: the next save goes to the new location.
+#[test]
+fn relocated_bundle_saves_inside_the_new_folder() {
+    let env = env();
+    let from = env.dir.path().join("note.textbundle");
+    make_bundle(&from);
+    let mut s = open(&env.p, 1, &from);
+    let to = env.dir.path().join("moved.textbundle");
+    fs::rename(&from, &to).unwrap();
+    s.relocate(to.clone());
+    set_text(&mut s, "After the move\n");
+    env.p.save(&mut s).unwrap();
+    assert!(!from.exists());
+    let body = s.text_source().unwrap().to_path_buf();
+    assert!(body.starts_with(&to));
+    assert!(
+        fs::read_to_string(body)
+            .unwrap()
+            .contains("After the move")
+    );
+    assert_eq!(s.document().path(), Some(&to));
+}

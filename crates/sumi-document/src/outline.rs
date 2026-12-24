@@ -156,6 +156,51 @@ pub fn outline_tree(headings: &[HeadingEntry]) -> Vec<OutlineNode> {
     out
 }
 
+/// One visible row of the collapsible outline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OutlineRow {
+    /// Index into the heading list.
+    pub heading: usize,
+    /// Nesting depth in the tree (0 for a root).
+    pub depth: usize,
+    /// Whether the heading has sub-headings.
+    pub has_children: bool,
+    /// Whether its sub-headings are shown.
+    pub expanded: bool,
+}
+
+/// The visible rows of the collapsible outline: the children of a heading
+/// for which `collapsed` holds are left out.
+#[must_use]
+pub fn outline_rows(
+    nodes: &[OutlineNode],
+    collapsed: &dyn Fn(usize) -> bool,
+) -> Vec<OutlineRow> {
+    fn push(
+        nodes: &[OutlineNode],
+        depth: usize,
+        collapsed: &dyn Fn(usize) -> bool,
+        out: &mut Vec<OutlineRow>,
+    ) {
+        for n in nodes {
+            let has_children = !n.children.is_empty();
+            let expanded = has_children && !collapsed(n.heading);
+            out.push(OutlineRow {
+                heading: n.heading,
+                depth,
+                has_children,
+                expanded,
+            });
+            if expanded {
+                push(&n.children, depth + 1, collapsed, out);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    push(nodes, 0, collapsed, &mut out);
+    out
+}
+
 /// Case-insensitive contains filter keeping matches and their ancestors.
 #[must_use]
 pub fn filter_outline(
@@ -229,23 +274,25 @@ pub fn count(text: &str) -> Statistics {
     }
 }
 
-/// Document statistics; `[TOC]` blocks do not contribute words (B08).
+/// Document statistics. `[TOC]` blocks (B08) and the YAML front matter,
+/// which is metadata, do not contribute words
+/// (`docs/design/workspace.md#word-character-statistics`).
 #[must_use]
 pub fn document_statistics(doc: &Document) -> Statistics {
     let tree = doc.tree();
     let mut text = doc.text().to_owned();
-    let tocs: Vec<Range<usize>> = tree
+    let excluded: Vec<Range<usize>> = tree
         .blocks()
         .iter()
-        .filter(|b| matches!(b.kind, BlockKind::Toc))
+        .filter(|b| matches!(b.kind, BlockKind::Toc | BlockKind::FrontMatter))
         .map(|b| b.range.clone())
         .collect();
     let base = count(&text);
-    if tocs.is_empty() {
+    if excluded.is_empty() {
         return base;
     }
     let indexed = doc.indexed();
-    for r in tocs.iter().rev() {
+    for r in excluded.iter().rev() {
         let (a, b) = (indexed.to_byte(r.start), indexed.to_byte(r.end));
         text.replace_range(a..b, "");
     }
@@ -266,6 +313,46 @@ mod tests {
         assert_eq!(anchor_slug("中文 标题"), "中文-标题");
         assert_eq!(anchor_slug("!!!"), "section");
         assert_eq!(anchor_slug("snake_case-x"), "snake_case-x");
+    }
+
+    #[test]
+    fn front_matter_and_toc_add_no_words() {
+        let doc = |text: &str| {
+            Document::new(
+                crate::DocumentId(1),
+                text,
+                sumi_text::FileFormat::default(),
+                crate::EditSettings::default(),
+            )
+        };
+        let text = "---\ntitle: A long title\nauthor: Someone\n---\n\nTwo words\n";
+        let s = document_statistics(&doc(text));
+        assert_eq!(s.words, 2);
+        // Characters and lines still describe the whole source text.
+        assert_eq!(s.characters, text.chars().count());
+        assert_eq!(s.lines, 7);
+        assert_eq!(document_statistics(&doc("[TOC]\n\nOne\n")).words, 1);
+    }
+
+    #[test]
+    fn collapsed_headings_hide_their_children() {
+        let h = |level| HeadingEntry {
+            node: NodeId(0),
+            level,
+            text: String::new(),
+            range: 0..0,
+            anchor: String::new(),
+        };
+        // A level jump (1 -> 3) invents no heading.
+        let headings = [h(1), h(3), h(2), h(1)];
+        let tree = outline_tree(&headings);
+        let all = outline_rows(&tree, &|_| false);
+        let shape: Vec<_> = all.iter().map(|r| (r.heading, r.depth)).collect();
+        assert_eq!(shape, [(0, 0), (1, 1), (2, 1), (3, 0)]);
+        assert!(all[0].has_children && all[0].expanded && !all[3].has_children);
+        let folded = outline_rows(&tree, &|i| i == 0);
+        let shape: Vec<_> = folded.iter().map(|r| (r.heading, r.expanded)).collect();
+        assert_eq!(shape, [(0, false), (3, false)]);
     }
 
     #[test]

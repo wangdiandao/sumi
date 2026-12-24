@@ -44,7 +44,7 @@ Hovering over a footnote reference shows a floating preview of the footnote cont
 
 Statistics are shown at the right of the status bar; clicking cycles between words, characters, lines, and reading time. "View → Toggle Word Count Popover" opens the statistics popover, a two-column table: whole document and current selection, each with words, characters, lines, and reading time.
 
-- Words: each CJK character counts as 1; a run of Latin letters/digits counts as 1 word.
+- Words: each CJK character counts as 1; a run of Latin letters/digits counts as 1 word. The YAML front matter is metadata and adds no words.
 - Characters: counted by the length of the Markdown source text.
 - Lines: number of line breaks in the source text + 1.
 - Reading time: words ÷ reading speed, rounded; under 1 minute shows "≤ 1 min". Reading speed is set in "Appearance → Word Count", default 382 words/minute (presets 120/240/382, customizable 1–999).

@@ -247,6 +247,21 @@ impl Session {
         self.container.as_ref()
     }
 
+    /// The document's file (or container) was moved or renamed on disk by
+    /// this application: later saves go to `to`. A `.textbundle` keeps its
+    /// members inside, so its body follows; a `.textpack` keeps working in
+    /// its temporary directory.
+    pub fn relocate(&mut self, to: PathBuf) {
+        if let Some(c) = &mut self.container
+            && c.pack.is_none()
+            && let Ok(member) = c.body.strip_prefix(&c.root)
+        {
+            c.body = to.join(member);
+            c.root.clone_from(&to);
+        }
+        self.document.set_path(Some(to));
+    }
+
     /// Directory relative attachments resolve against: the container root
     /// for a container, else the document's folder (`None` while untitled).
     #[must_use]
