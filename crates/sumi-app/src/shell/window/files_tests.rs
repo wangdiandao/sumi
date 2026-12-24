@@ -3,6 +3,7 @@
 use super::moved_path;
 use crate::commands::Run;
 use crate::shell::state::AppState;
+use crate::shell::sync::canonical;
 use crate::shell::window::SumiWindow;
 use gpui_kit::{AnyWindowHandle, Entity, ExternalPaths, TestAppContext, VisualTestContext};
 use std::path::{Path, PathBuf};
@@ -65,8 +66,9 @@ fn paths_follow_a_moved_folder() {
 #[gpui_kit::test]
 fn move_to_keeps_unsaved_changes_and_undo_brings_the_file_back(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
-    let from = file(dir.path(), "a.md");
-    let target = dir.path().join("sub");
+    let root = &*canonical(dir.path());
+    let from = file(root, "a.md");
+    let target = root.join("sub");
     std::fs::create_dir_all(&target).unwrap();
     init(cx);
     let (view, handle) = open(&from, cx);
@@ -89,7 +91,8 @@ fn move_to_keeps_unsaved_changes_and_undo_brings_the_file_back(cx: &mut TestAppC
 #[gpui_kit::test]
 fn save_all_saves_every_window_then_asks_for_untitled_ones(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
-    let (a, b) = (file(dir.path(), "a.md"), file(dir.path(), "b.md"));
+    let root = &*canonical(dir.path());
+    let (a, b) = (file(root, "a.md"), file(root, "b.md"));
     init(cx);
     let (first, _) = open(&a, cx);
     let (second, _) = open(&b, cx);
@@ -102,7 +105,7 @@ fn save_all_saves_every_window_then_asks_for_untitled_ones(cx: &mut TestAppConte
     assert_eq!(std::fs::read_to_string(&a).unwrap(), "Hello!\n");
     assert_eq!(std::fs::read_to_string(&b).unwrap(), "Hello!\n");
     assert!(cx.did_prompt_for_new_path());
-    let new = dir.path().join("c.md");
+    let new = root.join("c.md");
     cx.simulate_new_path_selection(|_| Some(new.clone()));
     cx.run_until_parked();
     assert!(new.exists());
@@ -112,7 +115,8 @@ fn save_all_saves_every_window_then_asks_for_untitled_ones(cx: &mut TestAppConte
 #[gpui_kit::test]
 fn permanent_delete_confirms_twice_and_leaves_a_blank_document(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
-    let a = file(dir.path(), "a.md");
+    let root = &*canonical(dir.path());
+    let a = file(root, "a.md");
     init(cx);
     let (view, handle) = open(&a, cx);
     run("file.delete", handle, cx);
@@ -132,7 +136,7 @@ fn permanent_delete_confirms_twice_and_leaves_a_blank_document(cx: &mut TestAppC
     assert_eq!(path_of(&view, cx), None);
 
     // Read-Only Mode locks the file.
-    let b = file(dir.path(), "b.md");
+    let b = file(root, "b.md");
     let (_, handle) = open(&b, cx);
     run("view.read_only", handle, cx);
     run("file.delete", handle, cx);
@@ -142,7 +146,8 @@ fn permanent_delete_confirms_twice_and_leaves_a_blank_document(cx: &mut TestAppC
 #[gpui_kit::test]
 fn reopen_closed_file_goes_back_through_closed_windows(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
-    let (a, b) = (file(dir.path(), "a.md"), file(dir.path(), "b.md"));
+    let root = &*canonical(dir.path());
+    let (a, b) = (file(root, "a.md"), file(root, "b.md"));
     init(cx);
     let (_, first) = open(&a, cx);
     let (_, second) = open(&b, cx);
@@ -159,13 +164,14 @@ fn reopen_closed_file_goes_back_through_closed_windows(cx: &mut TestAppContext) 
 #[gpui_kit::test]
 fn reveal_in_sidebar_opens_the_folder_of_the_file(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
-    let a = file(dir.path(), "a.md");
+    let root = &*canonical(dir.path());
+    let a = file(root, "a.md");
     init(cx);
     let (view, handle) = open(&a, cx);
     run("file.reveal_in_sidebar", handle, cx);
     cx.read(|cx| {
         let v = view.read(cx);
-        assert_eq!(v.folder(cx).as_deref(), Some(dir.path()));
+        assert_eq!(v.folder(cx).as_deref(), Some(root));
         assert!(v.show_sidebar);
         assert!(v.workspace.read(cx).rows().iter().any(|r| r.path == a));
     });
@@ -174,7 +180,8 @@ fn reveal_in_sidebar_opens_the_folder_of_the_file(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn dropped_files_open_or_insert_links(cx: &mut TestAppContext) {
     let dir = tempfile::tempdir().unwrap();
-    let (a, b) = (file(dir.path(), "a.md"), file(dir.path(), "b.md"));
+    let root = &*canonical(dir.path());
+    let (a, b) = (file(root, "a.md"), file(root, "b.md"));
     init(cx);
     let (view, handle) = open(&a, cx);
     let mut vcx = VisualTestContext::from_window(handle, cx);
@@ -191,9 +198,36 @@ fn dropped_files_open_or_insert_links(cx: &mut TestAppContext) {
     drop(&mut vcx, &b);
     let (other, _) = last(cx);
     assert_eq!(path_of(&other, cx), Some(b));
-    drop(&mut vcx, dir.path());
+    drop(&mut vcx, root);
     assert_eq!(
         cx.read(|cx| view.read(cx).folder(cx)).as_deref(),
-        Some(dir.path())
+        Some(root)
     );
+}
+
+/// A folder opened through a symbolic link: its documents still follow a
+/// rename, and links to its files stay relative.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn symlinked_folders_match_their_documents(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = &*canonical(dir.path());
+    let real = root.join("real");
+    std::fs::create_dir_all(&real).unwrap();
+    let linked = root.join("linked");
+    std::os::unix::fs::symlink(&real, &linked).unwrap();
+    let (a, b) = (file(&linked, "a.md"), file(&linked, "b.md"));
+    init(cx);
+    let (view, handle) = open(&a, cx);
+    view.update(cx, |v, cx| v.open_folder(linked.clone(), cx));
+    cx.run_until_parked();
+    let row = real.join("a.md");
+    assert!(cx.read(|cx| {
+        let v = view.read(cx);
+        v.path(cx) == Some(row.clone()) && v.workspace.read(cx).rows().iter().any(|r| r.path == row)
+    }));
+    let mut vcx = VisualTestContext::from_window(handle, cx);
+    vcx.update(|window, cx| view.update(cx, |v, cx| v.insert_links(&[b], window, cx)));
+    let text = cx.read(|cx| view.read(cx).editor_text(cx));
+    assert_eq!(text, "[b.md](b.md)Hello\n");
 }

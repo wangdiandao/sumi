@@ -106,6 +106,8 @@ impl Workspace {
     /// Opens `root` as the workspace: a first budgeted scan, then the rest
     /// in the background, then watching.
     pub fn open(&mut self, root: PathBuf, cx: &mut Context<'_, Self>) {
+        // Open documents are matched with the entries by path.
+        let root = crate::shell::sync::canonical(&root);
         let prefs = &AppState::get(cx).prefs.file;
         let show_hidden = prefs.show_hidden_files;
         let filter = match EntryFilter::from_prefs(&root, FilterView::Tree, prefs) {

@@ -6,7 +6,7 @@ use super::SumiWindow;
 use crate::features::drop::{self, DropStep};
 use crate::features::sidebar::FilesView;
 use crate::shell::state::AppState;
-use crate::shell::sync::same_file;
+use crate::shell::sync::{canonical, same_file};
 use gpui_kit::*;
 use rust_i18n::t;
 use std::path::{Path, PathBuf};
@@ -385,7 +385,7 @@ impl SumiWindow {
             .and_then(|p| p.parent().map(Path::to_path_buf));
         let text = links
             .iter()
-            .map(|p| drop::markdown_link(p, dir.as_deref()))
+            .map(|p| drop::markdown_link(&canonical(p), dir.as_deref()))
             .collect::<Vec<_>>()
             .join(" ");
         let at = self.editor.read(cx).selection().focus;
