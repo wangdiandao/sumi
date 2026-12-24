@@ -11,7 +11,7 @@
 //! called only after the user selects a language
 //! (`docs/design/quality.md#network-privacy`).
 
-use crate::catalog::{CatalogEntry, catalog, catalog_entry};
+use crate::catalog::{CatalogEntry, DownloadFiles, RemoteFile, catalog, catalog_entry};
 use crate::dictionary::{BUNDLED_TAGS, SpellDictionary, is_bundled};
 use crate::error::{FetchError, SpellError};
 use crate::tag::LanguageTag;
@@ -47,15 +47,15 @@ impl CancelToken {
 
 /// Download hook implemented by the networking layer (`sumi-net`).
 ///
-/// Implementations fetch `url` over HTTPS and return the body. They should
-/// poll `cancel` and return [`FetchError::Cancelled`] once it is set. They
+/// Implementations fetch `file.url` over HTTPS and return the body only when
+/// its size and SHA-256 match `file.digest`. They should poll `cancel` and return [`FetchError::Cancelled`] once it is set. They
 /// receive only catalog URLs, never document content.
 pub trait DictionaryFetcher {
     /// Fetches one file.
     ///
     /// # Errors
     /// [`FetchError::Cancelled`] or [`FetchError::Failed`].
-    fn fetch(&self, url: &str, cancel: &CancelToken) -> Result<Vec<u8>, FetchError>;
+    fn fetch(&self, file: &RemoteFile, cancel: &CancelToken) -> Result<Vec<u8>, FetchError>;
 }
 
 /// The raw files of one dictionary.
@@ -252,19 +252,33 @@ impl DictionaryStore {
         cancel: &CancelToken,
     ) -> Result<SpellDictionary, SpellError> {
         let entry = catalog_entry(tag).ok_or_else(|| SpellError::NotInCatalog(tag.to_string()))?;
-        if entry.is_bundled() {
-            return Err(SpellError::Bundled(tag.to_string()));
-        }
-        let urls = entry.download_urls();
-        let fetch = |url: &str| {
+        let remote = entry
+            .download_files()
+            .ok_or_else(|| SpellError::Bundled(tag.to_string()))?;
+        self.download_from(tag, &remote, fetcher, cancel)
+    }
+
+    /// [`DictionaryStore::download`] with explicit remote files.
+    ///
+    /// # Errors
+    /// The same as [`DictionaryStore::download`], except for the catalog
+    /// lookup.
+    pub fn download_from(
+        &self,
+        tag: &LanguageTag,
+        remote: &DownloadFiles,
+        fetcher: &dyn DictionaryFetcher,
+        cancel: &CancelToken,
+    ) -> Result<SpellDictionary, SpellError> {
+        let fetch = |file: &RemoteFile| {
             if cancel.is_cancelled() {
                 return Err(FetchError::Cancelled);
             }
-            fetcher.fetch(url, cancel)
+            fetcher.fetch(file, cancel)
         };
-        let aff = fetch(&urls.aff)?;
-        let dic = fetch(&urls.dic)?;
-        let license = fetch(&urls.license)?;
+        let aff = fetch(&remote.aff)?;
+        let dic = fetch(&remote.dic)?;
+        let license = fetch(&remote.license)?;
         let files = DictionaryFiles {
             aff,
             dic,

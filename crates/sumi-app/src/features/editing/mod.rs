@@ -28,6 +28,11 @@ pub struct EditTools {
 }
 
 impl EditTools {
+    /// The editor the tools act on.
+    pub fn editor(&self) -> &Entity<Editor> {
+        &self.editor
+    }
+
     /// Tools for a window showing `editor`.
     pub fn new(editor: Entity<Editor>, cx: &mut Context<'_, Self>) -> Self {
         let this = Self {

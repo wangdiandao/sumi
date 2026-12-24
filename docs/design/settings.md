@@ -66,7 +66,11 @@ Spell checking checks only natural-language body text, not code, math, URLs, or 
 
 With automatic language detection, about 100 characters from the first few blocks of the document are used for language identification, and the dictionary switches only when confidence is high enough; Chinese, Japanese, Hindi, and Thai are checked as English. The spell-status button on the right of the status bar opens the language panel (filter input, language list, entry to global settings).
 
-Right-clicking a misspelled word shows suggestions plus "Learn Spelling" and "Unlearn Spelling"; the user dictionary is stored in the user data directory.
+Misspelled words have a wavy underline in Live Preview and in Source Code Mode. The word whose end the caret touches is still being typed and is not underlined. Checking runs in the background with the timing in [Editing and dedicated rendering](quality.md#editing-dedicated-rendering) and never changes the document.
+
+Right-clicking a misspelled word shows suggestions plus "Learn Spelling" and "Ignore Spelling"; right-clicking a learned word shows "Unlearn Spelling". Choosing a suggestion is one undo step. The user dictionary is stored in the user data directory; ignored words are accepted in all windows until Sumi quits and are not stored.
+
+Selecting a language that is not installed in the language panel downloads its dictionary; the panel shows the download size beforehand, then progress and Cancel. Automatic detection never downloads by itself: when it finds a language without an installed dictionary it keeps the current one, and the panel offers the download. Dictionary files come from a fixed revision of the repository, and a dictionary is installed only after the size and SHA-256 of every file match the values built into Sumi. The selection takes effect once the dictionary is installed; a failed or canceled download leaves the previous selection in place.
 
 > **Stack adaptation ([A8](../architecture.md#a8)):** Spell checking is implemented with the pure-Rust, Hunspell-compatible `spellbook`; English is provided by bundled dictionaries (`.aff`/`.dic`), other languages are downloaded on demand; automatic language identification is implemented by Sumi (e.g. `whatlang`); the user dictionary is maintained by Sumi. All of the behavior above is kept.
 
@@ -133,7 +137,7 @@ Failures of diagram, math, or external conversion capabilities do not affect nor
 
 ### 2.6 Context menus
 
-The editing-area context menu is assembled from context, top to bottom: spelling suggestions and Learn/Unlearn Spelling → Search with search engine (from `searchService`) → Edit → Cut/Copy/Paste/Delete button row → Copy Link Address / Copy Emoji / Copy Image Content → Copy/Paste As › (Markdown, HTML Code, Without Theme Styling, Plain Text, Image, MS Word, MathML, TeX; Paste as Plain Text) → Code Tools → Bold/Italic/Code/Link button row → Quote/Ordered/Unordered/Task button row → Outdent/Indent → Table › → Paragraph › (H1–H6, Paragraph) → Insert › (Image, Footnote, Link Reference, Horizontal Line, Table, Code Block, Math Block, Table of Contents, YAML, Paragraph Above/Below) → Delete Block → Inspect Element.
+The editing-area context menu is assembled from context, top to bottom: spelling suggestions and Learn/Ignore/Unlearn Spelling → Search with search engine (from `searchService`) → Edit → Cut/Copy/Paste/Delete button row → Copy Link Address / Copy Emoji / Copy Image Content → Copy/Paste As › (Markdown, HTML Code, Without Theme Styling, Plain Text, Image, MS Word, MathML, TeX; Paste as Plain Text) → Code Tools → Bold/Italic/Code/Link button row → Quote/Ordered/Unordered/Task button row → Outdent/Indent → Table › → Paragraph › (H1–H6, Paragraph) → Insert › (Image, Footnote, Link Reference, Horizontal Line, Table, Code Block, Math Block, Table of Contents, YAML, Paragraph Above/Below) → Delete Block → Inspect Element.
 
 > **Stack adaptation ([A19](../architecture.md#a19)):** "Inspect Element" opens the GPUI interface inspector focused on the current block when debugging is enabled, and is disabled otherwise.
 

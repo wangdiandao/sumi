@@ -11,11 +11,15 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use sumi_config::AppDirs;
 
+/// A set of accepted words with Hunspell case rules.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct WordSet(BTreeSet<String>);
+
 /// Words the user has taught Sumi.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UserDictionary {
     path: PathBuf,
-    words: BTreeSet<String>,
+    words: WordSet,
 }
 
 /// Normalizes a word for storage and lookup: trims it and folds the
@@ -31,13 +35,52 @@ fn title_case(lower: &str) -> String {
     })
 }
 
+impl WordSet {
+    /// Adds `word`; `false` if it was already there.
+    pub fn insert(&mut self, word: &str) -> bool {
+        self.0.insert(normalize(word))
+    }
+
+    /// Removes `word`; `false` if it was not there.
+    pub fn remove(&mut self, word: &str) -> bool {
+        self.0.remove(&normalize(word))
+    }
+
+    /// Whether `word` is in the set exactly as given.
+    #[must_use]
+    pub fn contains(&self, word: &str) -> bool {
+        self.0.contains(&normalize(word))
+    }
+
+    /// Whether the set accepts `word`, following Hunspell case rules: a
+    /// lowercase word also accepts its title-case and all-caps forms, a
+    /// title-case word also accepts all caps.
+    #[must_use]
+    pub fn accepts(&self, word: &str) -> bool {
+        if self.0.is_empty() {
+            return false;
+        }
+        let word = normalize(word);
+        if self.0.contains(&word) {
+            return true;
+        }
+        let lower = word.to_lowercase();
+        let title = title_case(&lower);
+        let is_upper = word == word.to_uppercase() && word != lower;
+        if (word == title || is_upper) && self.0.contains(&lower) {
+            return true;
+        }
+        is_upper && self.0.contains(&title)
+    }
+}
+
 impl UserDictionary {
     /// An empty dictionary that persists to `path`.
     #[must_use]
     pub fn empty(path: impl Into<PathBuf>) -> Self {
         Self {
             path: path.into(),
-            words: BTreeSet::new(),
+            words: WordSet::default(),
         }
     }
 
@@ -66,7 +109,10 @@ impl UserDictionary {
             .map(normalize)
             .filter(|w| !w.is_empty())
             .collect();
-        Ok(Self { path, words })
+        Ok(Self {
+            path,
+            words: WordSet(words),
+        })
     }
 
     /// File the dictionary persists to.
@@ -77,32 +123,20 @@ impl UserDictionary {
 
     /// Learned words, sorted.
     pub fn words(&self) -> impl Iterator<Item = &str> {
-        self.words.iter().map(String::as_str)
+        self.words.0.iter().map(String::as_str)
     }
 
     /// Whether `word` was learned exactly as given (the condition for
     /// offering "Unlearn Spelling").
     #[must_use]
     pub fn contains(&self, word: &str) -> bool {
-        self.words.contains(&normalize(word))
+        self.words.contains(word)
     }
 
-    /// Whether the user dictionary accepts `word`, following Hunspell case
-    /// rules: a learned lowercase word also accepts its title-case and
-    /// all-caps forms, a learned title-case word also accepts all caps.
+    /// Whether the user dictionary accepts `word` ([`WordSet::accepts`]).
     #[must_use]
     pub fn accepts(&self, word: &str) -> bool {
-        let word = normalize(word);
-        if self.words.contains(&word) {
-            return true;
-        }
-        let lower = word.to_lowercase();
-        let title = title_case(&lower);
-        let is_upper = word == word.to_uppercase() && word != lower;
-        if (word == title || is_upper) && self.words.contains(&lower) {
-            return true;
-        }
-        is_upper && self.words.contains(&title)
+        self.words.accepts(word)
     }
 
     /// "Learn Spelling": adds `word` and persists. Returns `false` if it was
@@ -116,7 +150,7 @@ impl UserDictionary {
         if word.is_empty() || word.chars().any(char::is_whitespace) {
             return Err(SpellError::InvalidWord(word));
         }
-        if !self.words.insert(word.clone()) {
+        if !self.words.insert(&word) {
             return Ok(false);
         }
         if let Err(e) = self.save() {
@@ -132,8 +166,7 @@ impl UserDictionary {
     /// # Errors
     /// [`SpellError::Io`] if persisting fails (the word is kept).
     pub fn unlearn(&mut self, word: &str) -> Result<bool, SpellError> {
-        let word = normalize(word);
-        if !self.words.remove(&word) {
+        if !self.words.remove(word) {
             return Ok(false);
         }
         if let Err(e) = self.save() {
@@ -145,7 +178,7 @@ impl UserDictionary {
 
     fn save(&self) -> Result<(), SpellError> {
         let mut text = String::new();
-        for w in &self.words {
+        for w in &self.words.0 {
             text.push_str(w);
             text.push('\n');
         }

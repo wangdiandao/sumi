@@ -16,6 +16,8 @@ use crate::features::safety::{DocSafety, SafetyEvent};
 use crate::features::sidebar::{
     DEFAULT_WIDTH, FilesView, NARROW_WIDTH, Sidebar, SidebarEvent, SidebarTab,
 };
+use crate::features::spelling::menu::{self as spelling, SpellingAction};
+use crate::features::spelling::window::WindowSpelling;
 use crate::features::status_bar::StatusBar;
 use crate::features::word_count::WordCount;
 use crate::features::workspace::Workspace;
@@ -34,6 +36,7 @@ pub struct SumiWindow {
     editor: Entity<Editor>,
     menu_bar: Option<Entity<AppMenuBar>>,
     status_bar: Entity<StatusBar>,
+    spelling: Entity<WindowSpelling>,
     word_count: Entity<WordCount>,
     safety: (Entity<DocSafety>, Subscription),
     workspace: Entity<Workspace>,
@@ -72,7 +75,9 @@ impl SumiWindow {
             e
         });
         let word_count = cx.new(|cx| WordCount::new(editor.clone(), cx));
-        let status_bar = cx.new(|cx| StatusBar::new(editor.clone(), word_count.clone(), cx));
+        let spelling = cx.new(|cx| WindowSpelling::new(&editor, cx));
+        let status_bar =
+            cx.new(|cx| StatusBar::new(editor.clone(), word_count.clone(), spelling.clone(), cx));
         let menu_bar = (!cfg!(target_os = "macos")).then(|| AppMenuBar::new(cx));
         let safety = Self::new_safety(&editor, window, cx);
         let workspace = cx.new(|_| Workspace::new());
@@ -131,10 +136,12 @@ impl SumiWindow {
             ),
         ];
         subs.push(cx.observe(&export, |_, _, cx| cx.notify()));
+        subs.push(cx.observe(&spelling, |_, _, cx| cx.notify()));
         let mut this = Self {
             editor,
             menu_bar,
             status_bar,
+            spelling,
             word_count,
             safety,
             workspace,
@@ -247,6 +254,11 @@ impl SumiWindow {
     }
 
     #[cfg(test)]
+    pub(crate) fn spelling_for_test(&self) -> Entity<WindowSpelling> {
+        self.spelling.clone()
+    }
+
+    #[cfg(test)]
     pub(crate) fn edit_tools_for_test(&self) -> Entity<EditTools> {
         self.edit_tools.clone()
     }
@@ -315,6 +327,7 @@ impl SumiWindow {
             });
         self.status_bar
             .update(cx, |s, cx| s.set_editor(editor.clone(), cx));
+        self.spelling.update(cx, |s, cx| s.set_editor(&editor, cx));
         self.word_count
             .update(cx, |w, cx| w.set_editor(editor.clone(), cx));
         self.safety = Self::new_safety(&editor, window, cx);
@@ -655,6 +668,9 @@ impl SumiWindow {
                 }
                 None => self.open_find(false, window, cx),
             },
+            "edit.spell_check" => {
+                self.spelling.update(cx, |s, cx| s.toggle_panel(window, cx));
+            }
             "view.status_bar" => {
                 self.show_status_bar = !self.show_status_bar;
                 cx.defer(crate::bootstrap::refresh_menus);
@@ -776,6 +792,15 @@ impl SumiWindow {
                 .ok();
         })
         .detach();
+    }
+
+    fn on_spelling(
+        &mut self,
+        action: &SpellingAction,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        crate::features::spelling::menu::run(action, &self.editor, window, cx);
     }
 
     fn on_open_recent(
@@ -1249,6 +1274,7 @@ impl Render for SumiWindow {
             .on_action(cx.listener(Self::on_open_recent))
             .on_action(cx.listener(Self::on_set_theme))
             .on_action(cx.listener(Self::on_export_with))
+            .on_action(cx.listener(Self::on_spelling))
             .on_drop(cx.listener(Self::on_drop_paths))
             .on_scroll(cx.listener(|this, ev: &ScrollEvent, _, cx| {
                 this.display.update(cx, |d, cx| d.on_wheel(ev, cx));
@@ -1297,7 +1323,12 @@ impl Render for SumiWindow {
                     .size_full()
                     .child(self.editor.clone())
                     .context_menu(move |menu, window, cx| {
-                        context_menu::build(&tools, &display, menu, window, cx)
+                        // Spelling comes first; the rest depends on the caret.
+                        let editor = tools.read(cx).editor().clone();
+                        let (tools, display) = (tools.clone(), display.clone());
+                        spelling::popup(menu, &editor, window, cx, move |menu, window, cx| {
+                            context_menu::build(&tools, &display, menu, window, cx)
+                        })
                     })
             })
             .child(self.display.clone())
@@ -1361,6 +1392,11 @@ impl Render for SumiWindow {
             right = right.child(div().flex_none().w_full().child(self.status_bar.clone()));
         }
         root = root.child(columns.child(right));
+        let anchored = self.show_status_bar && !source;
+        root = root.children(
+            self.spelling
+                .update(cx, |s, cx| s.overlay(anchored, window, cx)),
+        );
         // Quick Open: centered in the window at the top of the content
         // viewport; toggling the sidebar does not move it.
         if let Some((panel, _)) = &self.quick_open {

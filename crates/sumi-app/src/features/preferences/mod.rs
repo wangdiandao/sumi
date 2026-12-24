@@ -113,43 +113,40 @@ fn apply_live(before: &Preferences, after: &Preferences, cx: &mut App) {
     }
 }
 
+/// Installed spelling dictionaries (tag, name).
+pub(crate) fn installed_dictionaries(cx: &App) -> Vec<(String, String)> {
+    let Some(service) = crate::features::spelling::service::get(cx) else {
+        return Vec::new();
+    };
+    service
+        .read(cx)
+        .installed()
+        .map(|tag| {
+            let name = crate::features::spelling::language_name(tag);
+            (tag.to_string(), name)
+        })
+        .collect()
+}
+
 /// The Preferences window view.
 pub struct PreferencesWindow {
     state: Entity<SettingsState>,
-    /// Installed spelling dictionaries (tag, name), read when the window opens.
-    dictionaries: Vec<(String, String)>,
     _observe: Subscription,
+    _spelling: Option<Subscription>,
 }
 
 impl PreferencesWindow {
     /// Creates the view.
     pub fn new(window: &mut Window, cx: &mut Context<'_, Self>) -> Self {
         let state = cx.new(|cx| SettingsState::new(window, cx));
-        let dictionaries = AppState::get(cx)
-            .dirs
-            .as_ref()
-            .map(sumi_spell::DictionaryStore::new)
-            .map_or_else(
-                || {
-                    sumi_spell::BUNDLED_TAGS
-                        .iter()
-                        .filter_map(|t| sumi_spell::LanguageTag::parse(t))
-                        .collect::<Vec<_>>()
-                },
-                |store| store.installed().into_iter().map(|d| d.tag).collect(),
-            )
-            .into_iter()
-            .map(|tag| {
-                let name = sumi_spell::catalog_entry(&tag)
-                    .map_or_else(|| tag.to_string(), |e| e.name().to_owned());
-                (tag.to_string(), name)
-            })
-            .collect();
         let observe = cx.observe_global::<AppState>(|_, cx| cx.notify());
+        // A dictionary installed meanwhile joins the list.
+        let spelling = crate::features::spelling::service::get(cx)
+            .map(|s| cx.observe(&s, |_, _, cx| cx.notify()));
         Self {
             state,
-            dictionaries,
             _observe: observe,
+            _spelling: spelling,
         }
     }
 
@@ -170,7 +167,7 @@ impl PreferencesWindow {
         let width = f32::from(window.viewport_size().width);
         // Labels move above the controls at 1040 px and below
         // (`docs/design/interface.md#responsive-breakpoints`).
-        build_pages(&self.dictionaries, width <= 1040., cx)
+        build_pages(&installed_dictionaries(cx), width <= 1040., cx)
     }
 }
 

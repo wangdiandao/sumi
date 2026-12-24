@@ -119,6 +119,7 @@ const EDIT: &[&str] = &[
     "-",
     ">menu.math_tools:edit.refresh_math",
     ">menu.line_endings:edit.line_ending_crlf,edit.line_ending_lf,-,edit.final_newline",
+    "edit.spell_check",
     "-",
     ">menu.find_replace:edit.find,edit.find_next,edit.find_previous,edit.replace",
     "-",

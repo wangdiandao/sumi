@@ -47,6 +47,7 @@ See [versioning and releases](docs/release.md) for the version policy, the versi
 - Format: Inline Math, Comment, Hyperlink (Primary+K, selects the target inside a link) and Insert Image (Primary+Shift+I).
 - Emoji autocomplete: type a colon and a few letters, then choose with the arrow keys and Enter or Tab (Preferences > Editor, on by default).
 - Context menu in the editing area with the commands for the clicked text, table, code block, link or image.
+- Spell checking in Live Preview and Source Code Mode: misspelled words in body text are underlined, and the context menu offers suggestions, Learn, Ignore and Unlearn Spelling. The language is detected automatically or chosen in the panel opened by Edit > Spell Check or the status bar; US and UK English are built in, other dictionaries are downloaded and verified when selected.
 
 ### Platform & Packaging
 

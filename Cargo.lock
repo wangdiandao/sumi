@@ -8028,6 +8028,7 @@ dependencies = [
  "sumi-config",
  "sumi-document",
  "sumi-render",
+ "sumi-spell",
  "sumi-syntax",
  "sumi-text",
  "ureq",

@@ -12,7 +12,7 @@
 //! (`docs/development.md#coding-conventions`).
 
 use crate::dictionary::SpellDictionary;
-use crate::user_dict::UserDictionary;
+use crate::user_dict::{UserDictionary, WordSet};
 use std::ops::Range;
 use unicode_segmentation::UnicodeSegmentation as _;
 
@@ -37,24 +37,39 @@ pub struct SpellingActions {
     pub unlearn: bool,
 }
 
-/// Checks text against one dictionary plus the user dictionary.
+/// Checks text against one dictionary plus the user dictionary and the words
+/// ignored in this session.
 #[derive(Debug, Clone, Copy)]
 pub struct SpellChecker<'a> {
     dictionary: &'a SpellDictionary,
     user: &'a UserDictionary,
+    ignored: Option<&'a WordSet>,
 }
 
 impl<'a> SpellChecker<'a> {
     /// A checker for `dictionary` that also accepts learned words.
     #[must_use]
     pub const fn new(dictionary: &'a SpellDictionary, user: &'a UserDictionary) -> Self {
-        Self { dictionary, user }
+        Self {
+            dictionary,
+            user,
+            ignored: None,
+        }
+    }
+
+    /// Also accepts the words in `ignored` ("Ignore Spelling").
+    #[must_use]
+    pub const fn ignoring(mut self, ignored: &'a WordSet) -> Self {
+        self.ignored = Some(ignored);
+        self
     }
 
     /// Whether a single word is spelled correctly.
     #[must_use]
     pub fn is_correct(&self, word: &str) -> bool {
-        self.user.accepts(word) || self.dictionary.check(word)
+        self.user.accepts(word)
+            || self.ignored.is_some_and(|w| w.accepts(word))
+            || self.dictionary.check(word)
     }
 
     /// Misspelled words of `text`, in order, ignoring the scalar-value ranges

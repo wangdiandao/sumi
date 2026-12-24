@@ -1,8 +1,9 @@
 //! Status bar (`docs/design/interface.md#status-bar`): Source Code Mode
-//! toggle on the left, word count on the right. In Source Code Mode the word
-//! count is hidden and the toggle carries a text label as the exit entry.
+//! toggle on the left, spelling and word count on the right. In Source Code Mode the word
+//! count and spelling are hidden and the toggle carries a text label as the exit entry.
 
 use crate::commands::Run;
+use crate::features::spelling::window::{STATUS_GROUP, WindowSpelling};
 use crate::features::word_count::WordCount;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Sizable as _, h_flex};
@@ -14,7 +15,8 @@ use sumi_editor::{Editor, EditorEvent, Mode};
 pub struct StatusBar {
     editor: Entity<Editor>,
     word_count: Entity<WordCount>,
-    _subscriptions: [Subscription; 2],
+    spelling: Entity<WindowSpelling>,
+    _subscriptions: [Subscription; 3],
 }
 
 impl StatusBar {
@@ -22,15 +24,18 @@ impl StatusBar {
     pub fn new(
         editor: Entity<Editor>,
         word_count: Entity<WordCount>,
+        spelling: Entity<WindowSpelling>,
         cx: &mut Context<'_, Self>,
     ) -> Self {
         Self {
             _subscriptions: [
                 Self::subscribe(&editor, cx),
                 cx.observe(&word_count, |_, _, cx| cx.notify()),
+                cx.observe(&spelling, |_, _, cx| cx.notify()),
             ],
             editor,
             word_count,
+            spelling,
         }
     }
 
@@ -67,6 +72,7 @@ impl Render for StatusBar {
             });
         let mut bar = h_flex()
             .id("status-bar")
+            .group(STATUS_GROUP)
             .w_full()
             .h(crate::theme::ui_px(26.))
             .px_2()
@@ -75,14 +81,19 @@ impl Render for StatusBar {
             .child(toggle);
         if !source {
             bar = bar.child(
-                Button::new("status-word-count")
-                    .ghost()
-                    .xsmall()
-                    .label(self.word_count.read(cx).label(cx))
-                    .tooltip(t!("status.word_count_tip").to_string())
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.word_count.update(cx, |w, cx| w.cycle(cx));
-                    })),
+                h_flex()
+                    .gap_2()
+                    .children(self.spelling.read(cx).status_button(cx))
+                    .child(
+                        Button::new("status-word-count")
+                            .ghost()
+                            .xsmall()
+                            .label(self.word_count.read(cx).label(cx))
+                            .tooltip(t!("status.word_count_tip").to_string())
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.word_count.update(cx, |w, cx| w.cycle(cx));
+                            })),
+                    ),
             );
         }
         bar

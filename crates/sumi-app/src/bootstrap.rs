@@ -101,6 +101,7 @@ pub fn run() -> ExitCode {
             let bindings = commands::bindings(&state.keymap, cx);
             cx.bind_keys(bindings);
             cx.set_global(state);
+            crate::features::spelling::start(cx);
             refresh_menus(cx);
             if request.paths.is_empty() {
                 crate::features::startup::open(cx);
