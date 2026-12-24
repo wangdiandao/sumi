@@ -489,7 +489,7 @@ impl Render for FindBar {
             .child(
                 div()
                     .id("find-count")
-                    .min_w(px(96.))
+                    .min_w(crate::theme::ui_px(96.))
                     .text_xs()
                     .child(self.count_label(cx)),
             );

@@ -19,6 +19,7 @@ Sumi enforces a one-way dependency graph through a multi-crate workspace. See [S
 - **Headless core (`crates/sumi-{text,syntax,document,config,theme,render,persist,workspace,host,export,spell,net}`)**: the document model, dialect parsing and serialization, editing command semantics, derived rendering, persistence, workspace, settings, themes, export, spelling, and online services, with zero GPUI dependencies. Platform implementations of `sumi-host` are isolated in `src/platform/{windows,macos,linux}/`.
 - **Editing surfaces (`crates/sumi-editor`)**: Live Preview and Source Code Mode surfaces built on GPUI Kit. They only route input and present results; editing semantics call into `sumi-document`.
 - **Desktop application (`crates/sumi-app`)**: `shell/` + `features/*` vertical feature slices, the command registry, the multi-window sync hub, and localization resources.
+- **Repository automation (`xtask`) and packaging (`packaging/`)**: `cargo run -p xtask -- deps` guards the dependency direction; `cargo run -p xtask -- dist` builds the installers from the inputs in `packaging/` (see [Installer packaging](release.md#packaging-layout)).
 - The root `Cargo.toml` declares `[workspace.package]`, `[workspace.dependencies]`, and `[workspace.lints]`. The GPUI stack enters only through the single `gpui-kit` dependency (see [Locked technology stack](architecture.md#tech-stack)). An automated test guards the dependency direction: any crate other than `sumi-editor` / `sumi-app` that pulls in GPUI fails it.
 
 <a id="coding-conventions"></a>

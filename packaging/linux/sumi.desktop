@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Sumi
+GenericName=Markdown Editor
+GenericName[zh_CN]=Markdown 编辑器
+Comment=Markdown editor with Live Preview
+Comment[zh_CN]=实时预览的 Markdown 编辑器
+Exec=sumi %F
+Icon=sumi
+Terminal=false
+Categories=Utility;TextEditor;
+MimeType=text/markdown;text/x-markdown;
+Keywords=Markdown;Editor;Notes;Writing;

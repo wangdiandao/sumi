@@ -7925,6 +7925,7 @@ dependencies = [
  "sumi-config",
  "sumi-document",
  "sumi-editor",
+ "sumi-export",
  "sumi-host",
  "sumi-net",
  "sumi-persist",
@@ -10311,6 +10312,8 @@ name = "xtask"
 version = "0.0.1"
 dependencies = [
  "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
 ]
 
 [[package]]
