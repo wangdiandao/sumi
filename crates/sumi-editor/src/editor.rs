@@ -615,6 +615,11 @@ impl Editor {
         self.typewriter.enabled
     }
 
+    /// Whether Typewriter Mode keeps the insertion point in the middle.
+    pub fn typewriter_keeps_center(&self) -> bool {
+        self.typewriter.keep_center
+    }
+
     /// Typewriter Mode (`docs/design/interface.md#typewriter-mode`);
     /// `keep_center` is the "always keep the insertion point in the middle"
     /// preference.

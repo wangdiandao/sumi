@@ -6,6 +6,7 @@
 use crate::commands::Run;
 use crate::features::workspace::{ListItem, Workspace, WorkspaceChanged};
 use crate::features::workspace_search::{OpenMatch, WorkspaceSearch};
+use crate::shell::state::AppState;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
@@ -13,11 +14,13 @@ use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use rust_i18n::t;
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::rc::Rc;
-use sumi_document::outline::{HeadingEntry, heading_index};
+use sumi_document::outline::{HeadingEntry, OutlineRow, heading_index, outline_rows, outline_tree};
 use sumi_editor::{Editor, EditorEvent};
-use sumi_workspace::{EntryKind, TreeRow};
+use sumi_syntax::NodeId;
+use sumi_workspace::{EntryKind, FileOperation, TreeRow};
 
 /// Default width, and the narrow default for windows up to 1000 px wide.
 pub const DEFAULT_WIDTH: f32 = 270.;
@@ -95,6 +98,10 @@ pub struct Sidebar {
     tab: SidebarTab,
     rows: Rc<Vec<TreeRow>>,
     outline: Rc<Vec<HeadingEntry>>,
+    /// Headings whose sub-headings are hidden in the collapsible outline.
+    collapsed: HashSet<NodeId>,
+    /// File to scroll to once the tree has its row ("Reveal in Sidebar").
+    scroll_to: Option<PathBuf>,
     list: UniformListScrollHandle,
     search: Entity<WorkspaceSearch>,
     renaming: Option<Renaming>,
@@ -118,6 +125,7 @@ impl Sidebar {
             cx.subscribe(&workspace, |this, ws, _: &WorkspaceChanged, cx| {
                 this.rows = ws.read(cx).rows();
                 this.items = ws.read(cx).items();
+                this.scroll_to_pending();
                 let root = ws.read(cx).root().map(std::path::Path::to_path_buf);
                 this.search.update(cx, |s, cx| s.set_root(root, cx));
                 cx.notify();
@@ -135,6 +143,8 @@ impl Sidebar {
             tab: SidebarTab::Files,
             rows,
             outline,
+            collapsed: HashSet::new(),
+            scroll_to: None,
             list: UniformListScrollHandle::new(),
             search,
             renaming: None,
@@ -175,6 +185,65 @@ impl Sidebar {
         cx.notify();
     }
 
+    /// Scrolls the file tree to `path`, now or as soon as the scan finds it.
+    pub fn scroll_to_path(&mut self, path: PathBuf, cx: &mut Context<'_, Self>) {
+        self.scroll_to = Some(path);
+        self.scroll_to_pending();
+        cx.notify();
+    }
+
+    fn scroll_to_pending(&mut self) {
+        if let Some(path) = &self.scroll_to
+            && let Some(ix) = self.rows.iter().position(|r| r.path == *path)
+        {
+            self.list.scroll_to_item(ix, ScrollStrategy::Center);
+            self.scroll_to = None;
+        }
+    }
+
+    /// Rows of the outline: every heading, or the tree with its collapsed
+    /// headings (`docs/design/workspace.md#outline-view`).
+    pub(crate) fn outline_rows(&self, cx: &App) -> Vec<OutlineRow> {
+        if AppState::get(cx).prefs.file.collapsible_outline {
+            return outline_rows(&outline_tree(&self.outline), &|ix| {
+                self.outline
+                    .get(ix)
+                    .is_some_and(|h| self.collapsed.contains(&h.node))
+            });
+        }
+        let min_level = self.outline.iter().map(|h| h.level).min().unwrap_or(1);
+        self.outline
+            .iter()
+            .enumerate()
+            .map(|(heading, h)| OutlineRow {
+                heading,
+                depth: usize::from(h.level - min_level),
+                has_children: false,
+                expanded: false,
+            })
+            .collect()
+    }
+
+    /// Shows or hides the sub-headings of an outline entry.
+    pub(crate) fn toggle_heading(&mut self, heading: usize, cx: &mut Context<'_, Self>) {
+        if let Some(h) = self.outline.get(heading)
+            && !self.collapsed.remove(&h.node)
+        {
+            self.collapsed.insert(h.node);
+        }
+        cx.notify();
+    }
+
+    /// Expand All / Collapse All of the outline.
+    pub(crate) fn set_outline_expanded(&mut self, expanded: bool, cx: &mut Context<'_, Self>) {
+        self.collapsed = if expanded {
+            HashSet::new()
+        } else {
+            self.outline.iter().map(|h| h.node).collect()
+        };
+        cx.notify();
+    }
+
     /// Shows the Search page with the query focused (Primary+Shift+F).
     pub fn show_search(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.tab = SidebarTab::Search;
@@ -207,7 +276,17 @@ impl Sidebar {
                 cx.emit(SidebarEvent::OpenInNewWindow(path));
                 Ok(())
             }
-            FileAction::Undo => self.workspace.update(cx, |w, cx| w.undo(cx)),
+            FileAction::Undo => self.workspace.update(cx, |w, cx| w.undo(cx)).map(|op| {
+                // Open documents follow their files back.
+                let back = match op {
+                    FileOperation::Renamed { from, to } => vec![(from, to)],
+                    FileOperation::Moved { moves } => moves,
+                    _ => Vec::new(),
+                };
+                for (from, to) in back {
+                    cx.emit(SidebarEvent::Renamed(to, from));
+                }
+            }),
             FileAction::NewFile => {
                 self.workspace
                     .update(cx, |w, cx| w.new_file(&dir, cx))
@@ -612,27 +691,54 @@ impl Sidebar {
                 .child(t!("sidebar.no_headings").to_string())
                 .into_any_element();
         }
-        let min_level = self.outline.iter().map(|h| h.level).min().unwrap_or(1);
+        let collapsible = AppState::get(cx).prefs.file.collapsible_outline;
+        let muted = cx.theme().muted_foreground;
+        let weak = cx.entity().downgrade();
+        let rows = self.outline_rows(cx);
         v_flex()
             .id("sidebar-outline-list")
             .flex_1()
             .overflow_y_scroll()
-            .children(self.outline.iter().enumerate().map(|(ix, h)| {
-                let at = h.range.start;
-                div()
-                    .id(("outline-row", ix))
-                    .pl(crate::theme::ui_px(
-                        12. + 14. * f32::from(h.level - min_level),
-                    ))
-                    .pr_2()
-                    .py_1()
-                    .text_sm()
-                    .truncate()
-                    .cursor_pointer()
-                    .hover(|s| s.bg(cx.theme().accent))
-                    .child(h.text.clone())
-                    .on_click(cx.listener(move |_, _, _, cx| cx.emit(SidebarEvent::JumpTo(at))))
+            .children(rows.into_iter().filter_map(|row| {
+                let h = self.outline.get(row.heading)?;
+                let (ix, at) = (row.heading, h.range.start);
+                let arrow = row.has_children.then_some(if row.expanded {
+                    IconName::ChevronDown
+                } else {
+                    IconName::ChevronRight
+                });
+                Some(
+                    h_flex()
+                        .id(("outline-row", ix))
+                        .flex_none()
+                        .pl(crate::theme::ui_px(12. + 14. * row.depth as f32))
+                        .pr_2()
+                        .py_1()
+                        .gap_1()
+                        .text_sm()
+                        .cursor_pointer()
+                        .hover(|s| s.bg(cx.theme().accent))
+                        .when(collapsible, |d| {
+                            d.child(
+                                div()
+                                    .id(("outline-arrow", ix))
+                                    .flex_none()
+                                    .w(crate::theme::ui_px(14.))
+                                    .text_color(muted)
+                                    .children(arrow.map(|a| Icon::new(a).xsmall()))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.toggle_heading(ix, cx);
+                                    })),
+                            )
+                        })
+                        .child(div().flex_1().min_w_0().truncate().child(h.text.clone()))
+                        .on_click(
+                            cx.listener(move |_, _, _, cx| cx.emit(SidebarEvent::JumpTo(at))),
+                        ),
+                )
             }))
+            .context_menu(move |menu, _, _| outline_menu(menu, &weak, collapsible))
             .into_any_element()
     }
 
@@ -754,6 +860,35 @@ impl Render for Sidebar {
         }
         column
     }
+}
+
+/// The outline context menu (`docs/design/workspace.md#outline-view`).
+fn outline_menu(menu: PopupMenu, sidebar: &WeakEntity<Sidebar>, collapsible: bool) -> PopupMenu {
+    let expand = |label: String, expanded: bool| {
+        let sidebar = sidebar.clone();
+        PopupMenuItem::new(label)
+            .disabled(!collapsible)
+            .on_click(move |_, _, cx| {
+                sidebar
+                    .update(cx, |s, cx| s.set_outline_expanded(expanded, cx))
+                    .ok();
+            })
+    };
+    menu.item(expand(t!("file.menu.expand_all").to_string(), true))
+        .item(expand(t!("file.menu.collapse_all").to_string(), false))
+        .separator()
+        .item(
+            PopupMenuItem::new(t!("sidebar.collapsible_outline").to_string())
+                .checked(collapsible)
+                .on_click(|_, _, cx| {
+                    // The change reaches every window, this one included.
+                    cx.defer(|cx| {
+                        crate::features::preferences::update(cx, |p| {
+                            p.file.collapsible_outline = !p.file.collapsible_outline;
+                        });
+                    });
+                }),
+        )
 }
 
 fn file_menu(
