@@ -87,19 +87,21 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use crate::shell::state::AppState;
+    use crate::shell::sync::canonical;
     use gpui_kit::TestAppContext;
     use sumi_config::prefs::Startup;
 
     #[gpui_kit::test]
     fn restores_the_last_closed_file_and_folder(cx: &mut TestAppContext) {
         let dir = tempfile::tempdir().unwrap();
-        let notes = dir.path().join("notes");
+        let root = &*canonical(dir.path());
+        let notes = root.join("notes");
         std::fs::create_dir_all(&notes).unwrap();
         let file = notes.join("a.md");
         std::fs::write(&file, "Hello\n").unwrap();
         cx.update(|cx| {
             gpui_kit::init(cx);
-            let mut state = AppState::for_test(Some(dir.path().join("app")));
+            let mut state = AppState::for_test(Some(root.join("app")));
             state.prefs.file.startup = Startup::RestoreAll;
             cx.set_global(state);
             super::window_closing(Some(file.clone()), Some(notes.clone()), true, cx);
@@ -117,18 +119,19 @@ mod tests {
     #[gpui_kit::test]
     fn opens_the_specified_folder_or_a_blank_document(cx: &mut TestAppContext) {
         let dir = tempfile::tempdir().unwrap();
+        let root = &*canonical(dir.path());
         cx.update(|cx| {
             gpui_kit::init(cx);
             let mut state = AppState::for_test(None);
             state.prefs.file.startup = Startup::OpenFolder;
-            state.prefs.file.startup_folder = Some(dir.path().display().to_string());
+            state.prefs.file.startup_folder = Some(root.display().to_string());
             cx.set_global(state);
             super::open(cx);
             let folder = |cx: &gpui_kit::App| {
                 let view = AppState::get(cx).windows.last().unwrap().1.upgrade();
                 view.unwrap().read(cx).folder(cx)
             };
-            assert_eq!(folder(cx).as_deref(), Some(dir.path()));
+            assert_eq!(folder(cx).as_deref(), Some(root));
             cx.global_mut::<AppState>().prefs.file.startup_folder = Some("/missing/x".into());
             super::open(cx);
             assert_eq!(folder(cx), None);
