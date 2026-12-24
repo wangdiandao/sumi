@@ -54,7 +54,8 @@ Sumi（墨）是一款基于 **Rust** 与 **GPUI（经由 GPUI Kit：`gpui-base`
 | 容器 | `zip` | `9` | `.textpack` 解压与回写 |
 | 数学排版 | RaTeX（`ratex-parser`、`ratex-layout`、`ratex-svg` 等） | `0.1.16` | KaTeX 兼容布局，SVG 输出；编号/引用/宏层由 Sumi 实现 |
 | 图表 | `merman` | `0.11` | Mermaid 11.x 解析、确定性布局与 SVG；`flow` / `sequence` 为 Sumi 原生移植 |
-| 代码高亮 | `syntect` + `two-face`（与 `gpui-component` 高亮器同源语法集） | 随 `gpui-component` | 约 110 种高亮模式；tree-sitter 语法用于 Markdown 源码模式与语言感知缩进 |
+| 代码高亮 | `syntect` + `two-face`（与 `gpui-component` 高亮器同源语法集） | 随 `gpui-component` | 约 110 种高亮模式；tree-sitter 语法用于 Markdown 源码模式 |
+| 代码缩进 | `tree-sitter` + 各语言语法 crate（bash、c、cpp、css、go、html、java、javascript、json、python、rust、typescript） | `0.26` | 在 `sumi-render` 中为代码块提供语言感知的“自动缩进”，不依赖 GPUI（理由：缩进需要语法树，syntect 只产出 token；与 `gpui-component` 使用同一 tree-sitter 版本线）（[A5](#a5)） |
 | HTML | `html5ever` | `0.40` | 原始 HTML 安全子集解析、粘贴 HTML 转 Markdown |
 | 导出排版 | `parley` + `fontique` | `0.14` | 导出与打印的无头文本排版与字体回退 |
 | PDF | `krilla` + `krilla-svg` | `0.8` | 可搜索文字、标题书签、元信息、SVG 公式与图表嵌入 |
@@ -272,7 +273,7 @@ crates/sumi-app/src/
 | <a id="a2"></a>A2 | 高级配置 `flags`（Chromium 启动参数）及调试端口限制 | 移除；`conf.user.json` 其余字段不变 | 无 Chromium 参数可配置 |
 | <a id="a3"></a>A3 | MathJax（TeX 输入、SVG 输出、AMS、xypic、MathML） | RaTeX 负责 KaTeX 兼容布局与 SVG；Sumi 在其上实现自动编号、`\label` / `\ref` / `\eqref` / `\tag` / `\notag`、文档级宏定义、别名表与 physics 宏集 | **偏差**：不支持 xypic 交换图，显示可见诊断并保留源文本；辅助技术读取由 TeX 源生成的朗读文本，而不是 MathML |
 | <a id="a4"></a>A4 | mermaid.js、flowchart.js、js-sequence-diagrams | `merman`（Mermaid 11.x 语法、确定性布局、SVG、手绘风格）；`flow` 与 `sequence` 为 Sumi 原生 Rust 移植，接受同样的语法与主题 | 图表布局细节以 merman 为准；规格中的语法支持集、错误与安全规则不变 |
-| <a id="a5"></a>A5 | CodeMirror（代码块、源代码模式） | `gpui-component` 代码编辑器输入组件；syntect + two-face 高亮覆盖约 110 种模式；tree-sitter 语法用于 Markdown 源码模式与语言感知缩进 | **偏差**：无 tree-sitter 语法的语言，“自动缩进”退化为沿用 / 调整上一行缩进；**偏差**：与 `fancy-regex` 配套的 two-face 语法集没有 PowerShell 语法，PowerShell 代码块可识别（别名 `ps1`、`pwsh`、`ps`）但不高亮 |
+| <a id="a5"></a>A5 | CodeMirror（代码块、源代码模式） | `gpui-component` 代码编辑器输入组件；syntect + two-face 高亮覆盖约 110 种模式；tree-sitter 语法用于 Markdown 源码模式与语言感知缩进 | **偏差**：无 tree-sitter 语法的语言，“自动缩进”退化为沿用 / 调整上一行缩进（花括号类语言按括号调整；YAML、Ruby 等不以括号分块的语言保持原样）。具备语法的语言：Rust、JavaScript、TypeScript/TSX、JSON、CSS、C、C++、Java、Go、Python、Shell、HTML；**偏差**：与 `fancy-regex` 配套的 two-face 语法集没有 PowerShell 语法，PowerShell 代码块可识别（别名 `ps1`、`pwsh`、`ps`）但不高亮 |
 | <a id="a6"></a>A6 | 浏览器 DOM 渲染原始 HTML，iframe、video、audio 嵌入播放 | 原生 GPUI HTML 安全子集渲染（规格允许的标签与属性，解析时清洗）；iframe、video、audio 显示占位卡片（来源地址 + “在外部打开”） | **偏差**：嵌入内容不在正文内播放。原因：WebView 在 Windows 上无法被 GPUI 场景裁剪或覆盖绘制 |
 | <a id="a7"></a>A7 | 浏览器打印引擎生成 PDF、打印与图像截图 | `parley` 无头分页排版 → `krilla` 写 PDF（可搜索文字、标题书签、元信息、纸张、页边距、页眉页脚变量、顶级标题分页）；打印 = 生成同一 PDF 并提交平台打印服务 / 系统打印对话框；图像导出栅格化同一排版结果；主题的打印样式改为主题 Token | 分页细节以 Sumi 排版引擎为准；配置字段与默认值不变 |
 | <a id="a8"></a>A8 | Chromium 内置 Hunspell 拼写检查 | `spellbook`（纯 Rust、Hunspell 词典兼容）；内置 en_US 与 en_GB，其他词典按需下载；用户词典；`whatlang` 语言检测；源代码模式的下划线使用 gpui-component 代码编辑器的文本装饰显示（其拼写检查接口只在普通输入框中绘制） | 仓库中的布列塔尼语、丹麦语、加利西亚语、亚美尼亚语、国际语（Interlingua）、拉丁语、蒙古语、尼泊尔语、土耳其语词典无法被锁定版本的 `spellbook` 加载，不提供 |

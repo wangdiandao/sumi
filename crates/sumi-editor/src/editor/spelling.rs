@@ -19,8 +19,8 @@ use gpui_kit::*;
 use std::ops::Range;
 use std::rc::Rc;
 use std::time::Duration;
+use sumi_document::CommitEvent;
 use sumi_document::prose::prose_at;
-use sumi_document::{CommitEvent, Selection};
 use sumi_spell::{CancelToken, word_at};
 
 /// Delay of a check after the last edit (`docs/design/quality.md`, "Editing
@@ -360,30 +360,6 @@ impl Editor {
         }
         let edits = replacement_edits(&target.mark.parts, replacement);
         self.replace_ranges(edits, window, cx)
-    }
-
-    /// Right-click (`docs/design/interface.md#context-menu`): keeps a
-    /// selection it lands in, otherwise moves the caret; the context menu is
-    /// built afterwards.
-    pub(super) fn on_right_mouse_down(
-        &mut self,
-        ev: &MouseDownEvent,
-        window: &mut Window,
-        cx: &mut Context<'_, Self>,
-    ) {
-        self.focus.focus(window, cx);
-        self.end_composition(cx);
-        let Some(pos) = self.hit(ev.position) else {
-            return;
-        };
-        let sel = self.doc.selection();
-        if sel.start() < sel.end() && (sel.start()..=sel.end()).contains(&pos) {
-            return;
-        }
-        self.goal_x = None;
-        self.set_selection(Selection::caret(pos), cx);
-        // The click is on a visible position; nothing needs to scroll.
-        self.autoscroll = false;
     }
 
     /// The code editor with the application's context menu items above its

@@ -7,8 +7,9 @@ use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::*;
 use rust_i18n::t;
+use std::rc::Rc;
 use std::time::Duration;
-use sumi_editor::{Editor, SpellConfig, SpellTarget};
+use sumi_editor::{Editor, Mode, SpellConfig, SpellTarget};
 
 /// Most suggestions shown.
 const MAX_SUGGESTIONS: usize = 5;
@@ -167,34 +168,47 @@ fn fill(mut menu: PopupMenu, editor: &Editor, cx: &App) -> PopupMenu {
     if split {
         menu = menu.separator();
     }
+    let any = !words.is_empty();
     for i in words {
         menu = menu.item(entry(i));
     }
-    menu
+    // What follows are the editing entries.
+    if any { menu.separator() } else { menu }
 }
 
 /// The Live Preview context menu. Suggestions that take longer replace
-/// their placeholder when they are found.
+/// their placeholder when they are found. `rest` adds the editing entries
+/// below the spelling items, again after every rebuild.
 pub fn popup(
     menu: PopupMenu,
     editor: &Entity<Editor>,
     window: &mut Window,
     cx: &mut Context<'_, PopupMenu>,
+    rest: impl Fn(PopupMenu, &mut Window, &mut Context<'_, PopupMenu>) -> PopupMenu + 'static,
 ) -> PopupMenu {
+    if editor.read(cx).mode() == Mode::Source {
+        // The code editor has its own menu (see [`native`]).
+        return menu;
+    }
+    let menu = menu.action_context(editor.read(cx).focus_handle(cx));
+    let rest = Rc::new(rest);
     if let Some(search) = look_up(editor, POPUP_WAIT, cx) {
         let editor = editor.downgrade();
+        let rest = rest.clone();
         cx.spawn_in(window, async move |menu, cx| {
             search.await;
             menu.update_in(cx, |menu, window, cx| {
                 if let Some(editor) = editor.upgrade() {
-                    menu.rebuild(window, cx, |menu, _, cx| fill(menu, editor.read(cx), cx));
+                    menu.rebuild(window, cx, |menu, window, cx| {
+                        rest(fill(menu, editor.read(cx), cx), window, cx)
+                    });
                 }
             })
             .ok();
         })
         .detach();
     }
-    fill(menu, editor.read(cx), cx)
+    rest(fill(menu, editor.read(cx), cx), window, cx)
 }
 
 /// Adds the entries to the Source Code Mode context menu. The system draws

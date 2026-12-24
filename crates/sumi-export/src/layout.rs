@@ -548,7 +548,7 @@ fn family(names: &[String], generic: GenericFamily) -> FontFamily<'static> {
     FontFamily::List(v.into())
 }
 
-fn svg_options(fontdb: Option<Arc<usvg::fontdb::Database>>) -> usvg::Options<'static> {
+pub(crate) fn svg_options(fontdb: Option<Arc<usvg::fontdb::Database>>) -> usvg::Options<'static> {
     // Only embedded data URLs; SVGs never read files or the network.
     let mut o = usvg::Options {
         image_href_resolver: usvg::ImageHrefResolver {

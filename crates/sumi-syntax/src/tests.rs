@@ -94,6 +94,21 @@ fn d04_basic_blocks() {
 }
 
 #[test]
+fn blocks_nest_when_opened_on_the_same_line() {
+    assert_eq!(d("> # a"), r#"blockquote{heading1"a"}"#);
+    assert_eq!(d("> ```\n> a\n> ```"), r#"blockquote{code_fence"a"}"#);
+    assert_eq!(
+        d("- ```\n  a\n  ```\n- b"),
+        r#"list(ul,tight){list_item{code_fence"a"} list_item{paragraph"b"}}"#
+    );
+    assert_eq!(
+        d("> - a\n> - b"),
+        r#"blockquote{list(ul,tight){list_item{paragraph"a"} list_item{paragraph"b"}}}"#
+    );
+    assert_eq!(d("> > a"), r#"blockquote{blockquote{paragraph"a"}}"#);
+}
+
+#[test]
 fn d04_code_math_html_toc() {
     assert_eq!(d("```js\nlet a;\n```"), r#"code_fence"let a;""#);
     assert_eq!(

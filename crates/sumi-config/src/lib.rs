@@ -11,6 +11,7 @@ pub mod front_matter;
 mod keymap;
 mod migrate;
 pub mod prefs;
+mod startup;
 mod store;
 pub mod zoom;
 
@@ -19,6 +20,7 @@ pub use front_matter::{FileSettings, app_key_prefix};
 pub use keymap::{DEFAULT_BINDINGS, DefaultBinding, Keymap, normalize_label, platform_accelerator};
 pub use migrate::{first_install, migrate};
 pub use prefs::Preferences;
+pub use startup::{ClosedSession, StartupPlan, startup_plan};
 pub use store::{
     AdvancedConfig, CONF_DEFAULT_JSON, FontFamily, SCHEMA_VERSION, SearchService, load_preferences,
     parse_jsonc, save_preferences,
@@ -42,6 +44,17 @@ pub struct SessionState {
     pub typewriter_mode: bool,
     /// Source code mode.
     pub source_mode: bool,
+    /// The document has a file on disk.
+    pub has_file: bool,
+    /// The status bar is shown in this window.
+    pub status_bar: bool,
+    /// The word-count popover is open.
+    pub word_count: bool,
+    /// The editor toolbar is shown (Preferences).
+    pub toolbar: bool,
+    /// The interface inspector is available: debugging is enabled in a
+    /// build that has it.
+    pub inspector: bool,
 }
 
 /// Effective settings for one document window.

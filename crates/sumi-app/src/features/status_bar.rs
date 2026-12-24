@@ -4,6 +4,7 @@
 
 use crate::commands::Run;
 use crate::features::spelling::window::{STATUS_GROUP, WindowSpelling};
+use crate::features::word_count::WordCount;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Sizable as _, h_flex};
 use gpui_kit::*;
@@ -13,49 +14,44 @@ use sumi_editor::{Editor, EditorEvent, Mode};
 /// Status bar state.
 pub struct StatusBar {
     editor: Entity<Editor>,
-    words: usize,
+    word_count: Entity<WordCount>,
     spelling: Entity<WindowSpelling>,
-    _subscription: Subscription,
-    _spelling: Subscription,
+    _subscriptions: [Subscription; 3],
 }
 
 impl StatusBar {
     /// Creates the status bar for an editor.
     pub fn new(
         editor: Entity<Editor>,
+        word_count: Entity<WordCount>,
         spelling: Entity<WindowSpelling>,
         cx: &mut Context<'_, Self>,
     ) -> Self {
-        let subscription = Self::subscribe(&editor, cx);
-        let words = Self::count(&editor, cx);
         Self {
+            _subscriptions: [
+                Self::subscribe(&editor, cx),
+                cx.observe(&word_count, |_, _, cx| cx.notify()),
+                cx.observe(&spelling, |_, _, cx| cx.notify()),
+            ],
             editor,
-            words,
-            _spelling: cx.observe(&spelling, |_, _, cx| cx.notify()),
+            word_count,
             spelling,
-            _subscription: subscription,
         }
     }
 
     /// Follows a different editor (the window's session was replaced).
     pub fn set_editor(&mut self, editor: Entity<Editor>, cx: &mut Context<'_, Self>) {
-        self._subscription = Self::subscribe(&editor, cx);
-        self.words = Self::count(&editor, cx);
+        self._subscriptions[0] = Self::subscribe(&editor, cx);
         self.editor = editor;
         cx.notify();
     }
 
     fn subscribe(editor: &Entity<Editor>, cx: &mut Context<'_, Self>) -> Subscription {
-        cx.subscribe(editor, |this, editor, ev: &EditorEvent, cx| {
-            if matches!(ev, EditorEvent::Edited | EditorEvent::ModeChanged(_)) {
-                this.words = Self::count(&editor, cx);
+        cx.subscribe(editor, |_, _, ev: &EditorEvent, cx| {
+            if matches!(ev, EditorEvent::ModeChanged(_)) {
                 cx.notify();
             }
         })
-    }
-
-    fn count(editor: &Entity<Editor>, cx: &App) -> usize {
-        sumi_document::outline::document_statistics(editor.read(cx).document()).words
     }
 }
 
@@ -89,9 +85,14 @@ impl Render for StatusBar {
                     .gap_2()
                     .children(self.spelling.read(cx).status_button(cx))
                     .child(
-                        div()
-                            .id("status-word-count")
-                            .child(t!("status.words", count = self.words).to_string()),
+                        Button::new("status-word-count")
+                            .ghost()
+                            .xsmall()
+                            .label(self.word_count.read(cx).label(cx))
+                            .tooltip(t!("status.word_count_tip").to_string())
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.word_count.update(cx, |w, cx| w.cycle(cx));
+                            })),
                     ),
             );
         }

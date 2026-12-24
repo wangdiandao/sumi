@@ -92,6 +92,26 @@ pub const DEFAULT_BINDINGS: &[DefaultBinding] = &[
     b("edit.jump_bottom", "Jump to Bottom", "Primary+End"),
     b("edit.jump_line_start", "Jump to Line Start", "Home"),
     b("edit.jump_line_end", "Jump to Line End", "End"),
+    b(
+        "edit.extend_top",
+        "Extend Selection to Top",
+        "Primary+Shift+Home",
+    ),
+    b(
+        "edit.extend_bottom",
+        "Extend Selection to Bottom",
+        "Primary+Shift+End",
+    ),
+    b(
+        "edit.extend_line_start",
+        "Extend Selection to Line Start",
+        "Shift+Home",
+    ),
+    b(
+        "edit.extend_line_end",
+        "Extend Selection to Line End",
+        "Shift+End",
+    ),
     b("edit.delete", "Delete", ""),
     b(
         "edit.delete_block",

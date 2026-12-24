@@ -6,13 +6,18 @@
 //! transaction. Views only route keys/pointer events to these commands.
 
 mod blocks;
+mod code;
 mod format;
 mod input;
+mod link;
 mod table;
 
 pub use blocks::BlockCommand;
+pub use code::{CodeSource, code_source_at};
 pub use format::InlineFormat;
 pub use table::TableCommand;
+
+pub(crate) use link::target_at;
 
 use crate::document::{CommitEvent, Document, minimal_diff};
 use crate::model::{EditRequest, MergeKey, MergeKind, Origin, Selection, TextEdit};
@@ -46,6 +51,15 @@ pub enum Command {
     ToggleFormat(InlineFormat),
     /// Remove inline formats (keeps links and atomic objects).
     ClearFormat,
+    /// Insert a link around the selection, or select the target of the link
+    /// at the caret.
+    Link,
+    /// Insert an image with the selection as alternative text, or select the
+    /// source of the image at the caret.
+    Image,
+    /// Replace the leading whitespace of content lines of the code block at
+    /// the caret: `(content line, new indentation)`.
+    IndentCode(Vec<(usize, String)>),
     /// Block-level command.
     Block(BlockCommand),
     /// Table command.
@@ -167,6 +181,11 @@ pub fn execute(doc: &mut Document, cmd: &Command, now_ms: u64) -> Outcome {
         Command::Tab => input::tab(doc, false),
         Command::ShiftTab => input::tab(doc, true),
         Command::ToggleFormat(f) => {
+            if *f == InlineFormat::Comment
+                && let Some(plan) = format::uncomment_block(doc)
+            {
+                return commit(doc, plan, now_ms);
+            }
             if doc.selection().is_caret() {
                 format::toggle_intent(doc, *f);
                 return Outcome::SelectionChanged;
@@ -174,6 +193,9 @@ pub fn execute(doc: &mut Document, cmd: &Command, now_ms: u64) -> Outcome {
             format::toggle(doc, *f)
         }
         Command::ClearFormat => format::clear(doc),
+        Command::Link => link::run(doc, false),
+        Command::Image => link::run(doc, true),
+        Command::IndentCode(lines) => code::indent(doc, lines),
         Command::Block(b) => blocks::run(doc, b),
         Command::Table(t) => table::run(doc, t),
         Command::ToggleTask(offset) => blocks::toggle_task(doc, *offset),

@@ -303,6 +303,7 @@ impl<'a> BlockParser<'a> {
             }
         }
         self.last_matched = container;
+        let matched = container;
         let all_closed = container == self.tip;
 
         let mut matched_leaf = self.accepts_raw_lines(container);
@@ -311,6 +312,9 @@ impl<'a> BlockParser<'a> {
             match self.try_block_starts(container) {
                 Some((idx, leaf)) => {
                     container = idx;
+                    // Unmatched blocks are closed by now; a further start on
+                    // this line nests into the new container.
+                    self.last_matched = idx;
                     matched_leaf = leaf;
                 }
                 None => {
@@ -323,7 +327,7 @@ impl<'a> BlockParser<'a> {
         if self.line_consumed_marker {
             return;
         }
-        let started_new = container != self.last_matched;
+        let started_new = container != matched;
         if !all_closed
             && !started_new
             && !self.blank

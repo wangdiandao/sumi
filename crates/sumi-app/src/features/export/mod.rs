@@ -45,12 +45,12 @@ pub fn handles(id: &str) -> bool {
 }
 
 /// The export settings stored in Preferences (normalized).
-fn export_settings(prefs: &Preferences) -> ExportSettings {
+pub fn export_settings(prefs: &Preferences) -> ExportSettings {
     ExportSettings::from_value(&prefs.export, &mut Vec::new())
 }
 
 /// Display name of a profile: built-ins are localized by id.
-fn profile_name(p: &ExportProfile) -> String {
+pub fn profile_name(p: &ExportProfile) -> String {
     if p.is_builtin() {
         t!(format!("export.profile.{}", p.id)).to_string()
     } else {
@@ -561,41 +561,89 @@ impl ExportPanel {
                 Ok(Ok(Some(mut p))) if !p.is_empty() => p.remove(0),
                 _ => return,
             };
-            let name = input
-                .file_name()
-                .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-            let cancel = CancelToken::new();
-            let token = cancel.clone();
-            this.update(cx, |t, cx| {
-                t.cancel = Some(cancel);
-                t.show(
-                    Notice::Busy(t!("import.busy", name = name.as_str()).to_string()),
-                    cx,
-                );
+            this.update(cx, |t, cx| t.run_imports(pandoc, vec![input], handle, cx))
+                .ok();
+        })
+        .detach();
+    }
+
+    /// Imports files dropped into the window, one after another.
+    pub fn import_files(
+        &mut self,
+        inputs: Vec<PathBuf>,
+        handle: AnyWindowHandle,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.is_busy() {
+            return;
+        }
+        let pandoc_path = export_settings(&AppState::get(cx).prefs).pandoc_path;
+        cx.spawn(async move |this, cx| {
+            let detected = cx
+                .background_spawn(async move {
+                    job::detect_pandoc(pandoc_path.as_deref(), &CancelToken::new())
+                })
+                .await;
+            this.update(cx, |t, cx| match detected {
+                Ok(pandoc) => t.run_imports(pandoc, inputs, handle, cx),
+                Err(e) => t.show_error(e, cx),
             })
             .ok();
-            let result = cx
-                .background_spawn(async move { job::run_import(&pandoc, &input, &token) })
-                .await;
-            this.update(cx, |t, cx| match result {
-                Ok(out) => {
-                    t.cancel = None;
-                    if out.stderr.trim().is_empty() {
-                        t.dismiss(cx);
-                    } else {
-                        t.show(
-                            Notice::Done {
-                                message: t!("import.done", name = name.as_str()).to_string(),
-                                target: None,
-                                detail: Some(out.stderr.trim().to_owned()),
-                            },
-                            cx,
-                        );
+        })
+        .detach();
+    }
+
+    fn run_imports(
+        &mut self,
+        pandoc: sumi_export::pandoc::Pandoc,
+        inputs: Vec<PathBuf>,
+        handle: AnyWindowHandle,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let cancel = CancelToken::new();
+        self.cancel = Some(cancel.clone());
+        cx.spawn(async move |this, cx| {
+            let mut warned = Vec::new();
+            let mut warnings = Vec::new();
+            for input in inputs {
+                let name = input
+                    .file_name()
+                    .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                let busy = t!("import.busy", name = name.as_str()).to_string();
+                this.update(cx, |t, cx| t.show(Notice::Busy(busy), cx)).ok();
+                let (pandoc, token) = (pandoc.clone(), cancel.clone());
+                let result = cx
+                    .background_spawn(async move { job::run_import(&pandoc, &input, &token) })
+                    .await;
+                match result {
+                    Ok(out) => {
+                        if !out.stderr.trim().is_empty() {
+                            warnings.push(out.stderr.trim().to_owned());
+                            warned.push(name);
+                        }
+                        cx.update(|cx| open_imported(&out.markdown, handle, cx));
                     }
-                    let markdown = out.markdown;
-                    cx.defer(move |cx| open_imported(&markdown, handle, cx));
+                    Err(e) => {
+                        this.update(cx, |t, cx| t.show_error(e, cx)).ok();
+                        return;
+                    }
                 }
-                Err(e) => t.show_error(e, cx),
+            }
+            this.update(cx, |t, cx| {
+                t.cancel = None;
+                if warned.is_empty() {
+                    t.dismiss(cx);
+                } else {
+                    let names = warned.join(", ");
+                    t.show(
+                        Notice::Done {
+                            message: t!("import.done", name = names).to_string(),
+                            target: None,
+                            detail: Some(warnings.join("\n")),
+                        },
+                        cx,
+                    );
+                }
             })
             .ok();
         })
@@ -671,7 +719,11 @@ fn syntax_palette(cx: &App) -> SyntaxPalette {
 }
 
 /// Inputs for an export or print with `theme`.
-fn job_env(theme: &sumi_theme::Theme, resource_root: Option<PathBuf>, cx: &App) -> JobEnv {
+pub(crate) fn job_env(
+    theme: &sumi_theme::Theme,
+    resource_root: Option<PathBuf>,
+    cx: &App,
+) -> JobEnv {
     let prefs = &AppState::get(cx).prefs;
     let m = &prefs.markdown;
     let numbering = match m.math_numbering {

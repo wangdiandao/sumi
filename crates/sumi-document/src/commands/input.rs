@@ -90,7 +90,7 @@ pub(crate) fn insert_text(doc: &Document, s: &str, interactive: bool) -> Plan {
         && intent.at == p
         && intent.revision == doc.revision()
     {
-        let (open, close) = intent.format.delimiters_for(&s);
+        let (open, close) = intent.format.delimiters_in(&s, &doc.settings().parse);
         let n = s.chars().count();
         let caret = p + open.chars().count() + n;
         return Plan::Edit {

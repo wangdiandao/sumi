@@ -7,6 +7,7 @@ mod spelling;
 
 pub use spelling::{SPELL_DELAY, SourceMenu, SpellTarget};
 
+use crate::completion::Completion;
 use crate::derived::{
     DerivedStats, DerivedStore, Presentation, RenderEnv, RenderSettings, code_digest,
 };
@@ -38,6 +39,9 @@ use sumi_render::math::MathRenderOptions;
 
 /// Key context of the editing surface.
 pub const CONTEXT: &str = "SumiEditor";
+/// Key context while the completion list is open.
+const COMPLETION_CONTEXT: &str = "SumiEditor completion";
+const COMPLETION_BINDING: &str = "SumiEditor && completion";
 
 actions!(
     sumi_editor,
@@ -75,6 +79,7 @@ actions!(
         Copy,
         Cut,
         Paste,
+        CloseCompletion,
     ]
 );
 
@@ -112,6 +117,7 @@ pub fn bindings() -> Vec<KeyBinding> {
         KeyBinding::new("delete", Delete, c),
         KeyBinding::new("tab", Indent, c),
         KeyBinding::new("shift-tab", Outdent, c),
+        KeyBinding::new("escape", CloseCompletion, Some(COMPLETION_BINDING)),
     ];
     let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
     v.push(KeyBinding::new(
@@ -435,7 +441,7 @@ pub struct Editor {
     /// Document find matches to highlight (sorted document ranges).
     find_ranges: Rc<Vec<Range<usize>>>,
     /// Derived rendering: tasks, cache and committed results.
-    derived: DerivedStore,
+    pub(crate) derived: DerivedStore,
     /// Bounds of rendered blocks whose source is hidden (hit-testing).
     block_bounds: BlockBounds,
     /// Render context with the code highlighter, image resolver and
@@ -454,6 +460,10 @@ pub struct Editor {
     code_focus: Arc<Mutex<CodeFocus>>,
     /// Spell checking (`docs/design/settings.md#spell-checking-dictionaries`).
     spelling: spelling::Spelling,
+    /// Scroll a range selection into view on the next frame, too.
+    reveal: bool,
+    pub(crate) emoji_autocomplete: bool,
+    pub(crate) completion: Option<Completion>,
 }
 
 /// What the code-block highlighter dims in Focus Mode: every code block
@@ -523,6 +533,9 @@ impl Editor {
             typewriter: Typewriter::default(),
             code_focus: Arc::default(),
             spelling: spelling::Spelling::default(),
+            reveal: false,
+            emoji_autocomplete: true,
+            completion: None,
         }
     }
 
@@ -621,6 +634,11 @@ impl Editor {
     #[must_use]
     pub fn typewriter_mode(&self) -> bool {
         self.typewriter.enabled
+    }
+
+    /// Whether Typewriter Mode keeps the insertion point in the middle.
+    pub fn typewriter_keeps_center(&self) -> bool {
+        self.typewriter.keep_center
     }
 
     /// Typewriter Mode (`docs/design/interface.md#typewriter-mode`);
@@ -762,6 +780,7 @@ impl Editor {
         self.end_composition(cx);
         let now = self.now_ms();
         let outcome = execute(&mut self.doc, cmd, now);
+        self.update_completion(cmd, &outcome);
         self.after(&outcome, cx);
         outcome
     }
@@ -990,6 +1009,13 @@ impl Editor {
     }
 
     fn edited(&mut self, cx: &mut Context<'_, Self>) {
+        if self
+            .completion
+            .as_ref()
+            .is_some_and(|c| !c.is_current(&self.doc))
+        {
+            self.completion = None;
+        }
         let sel = self.doc.selection();
         // Text appears immediately; the expansion follows the new selection.
         self.expansion = (!self.doc.is_read_only()).then(|| (sel.start(), sel.end()));
@@ -1189,7 +1215,26 @@ impl Editor {
 
     // ----- selection movement ------------------------------------------------
 
+    /// The code editor of Source Code Mode.
+    pub(crate) fn source_state(&self) -> Option<&Entity<EditorState>> {
+        self.source.as_ref().map(|(s, _)| s)
+    }
+
+    /// Scrolls the moving end of the selection into view.
+    pub(crate) fn reveal_selection(&mut self, cx: &mut Context<'_, Self>) {
+        self.reveal = true;
+        self.autoscroll = true;
+        cx.notify();
+    }
+
+    /// Changes the selection without scrolling.
+    pub(crate) fn select_quietly(&mut self, sel: Selection, cx: &mut Context<'_, Self>) {
+        self.set_selection(sel, cx);
+        self.autoscroll = false;
+    }
+
     fn set_selection(&mut self, sel: Selection, cx: &mut Context<'_, Self>) {
+        self.completion = None;
         self.doc.set_selection(sel);
         self.selection_changed(cx);
     }
@@ -1202,6 +1247,7 @@ impl Editor {
             Selection::caret(pos)
         };
         self.set_selection(next, cx);
+        self.reveal = extend;
     }
 
     fn horizontal(&mut self, forward: bool, word: bool, extend: bool, cx: &mut Context<'_, Self>) {
@@ -1322,7 +1368,7 @@ impl Editor {
     /// the point, else the vertically (then horizontally) nearest leaf. A
     /// rendered block whose source is hidden counts as one object: its upper
     /// half maps to the start of its source, the lower half to the end.
-    fn hit(&mut self, at: Point<Pixels>) -> Option<usize> {
+    pub(crate) fn hit(&mut self, at: Point<Pixels>) -> Option<usize> {
         let (model, _) = self.model();
         let geo = self.geometry.borrow();
         let blocks = self
@@ -1408,6 +1454,7 @@ impl Editor {
     ) {
         self.focus.focus(window, cx);
         self.end_composition(cx);
+        self.completion = None;
         self.goal_x = None;
         let Some(pos) = self.hit(ev.position) else {
             return;
@@ -1600,8 +1647,8 @@ impl Editor {
     }
 
     fn render_source(&self, state: &Entity<EditorState>) -> AnyElement {
-        div()
-            .id("sumi-source")
+        crate::tools::source_actions(div().id("sumi-source"))
+            .key_context(crate::tools::SOURCE_CONTEXT)
             .size_full()
             .flex()
             .justify_center()
@@ -1780,6 +1827,17 @@ impl Render for Editor {
             })
             .flatten();
 
+        // Scrolling and the completion list also need the position while the
+        // caret itself is not drawn (blinking, range selection).
+        let focus_at = model.leaf_at(sel.focus).map(|key| {
+            let mut at = model.leaves[&key].projection.to_display(sel.focus);
+            if let Some(c) = &self.composition {
+                at += c.selected.end.min(c.text.len());
+            }
+            (key, at)
+        });
+        let reveal = std::mem::take(&mut self.reveal) || sel.anchor == sel.focus;
+        let popup = focused.then(|| self.render_completion(cx)).flatten();
         let element = EditorElement {
             editor: cx.entity(),
             child: Some(div().w_full().children(children).into_any_element()),
@@ -1788,17 +1846,23 @@ impl Render for Editor {
             caret_color: self.style.caret,
             misspelled: self.spelling_ranges(&model),
             misspelled_color: self.style.error,
+            focus_at,
+            popup,
             geometry: self.geometry.clone(),
             block_bounds: self.block_bounds.clone(),
             focus: self.focus.clone(),
-            autoscroll: std::mem::take(&mut self.autoscroll),
+            autoscroll: std::mem::take(&mut self.autoscroll) && reveal,
             scroll: self.scroll.clone(),
             typewriter: self.typewriter,
         };
 
         let root = div()
             .id("sumi-live")
-            .key_context(CONTEXT)
+            .key_context(if self.completion.is_some() {
+                COMPLETION_CONTEXT
+            } else {
+                CONTEXT
+            })
             .track_focus(&self.focus)
             .size_full()
             .overflow_y_scroll()
@@ -1823,8 +1887,9 @@ impl Render for Editor {
             MoveWordRight => |e, _w, c| e.horizontal(true, true, false, c),
             SelectWordLeft => |e, _w, c| e.horizontal(false, true, true, c),
             SelectWordRight => |e, _w, c| e.horizontal(true, true, true, c),
-            MoveUp => |e, _w, c| e.vertical(true, false, c),
-            MoveDown => |e, _w, c| e.vertical(false, false, c),
+            CloseCompletion => |e, _w, c| e.close_completion(c),
+            MoveUp => |e, _w, c| if !e.step_completion(-1, c) { e.vertical(true, false, c) },
+            MoveDown => |e, _w, c| if !e.step_completion(1, c) { e.vertical(false, false, c) },
             SelectUp => |e, _w, c| e.vertical(true, true, c),
             SelectDown => |e, _w, c| e.vertical(false, true, c),
             MoveLineStart => |e, _w, c| e.line_edge(false, false, c),
@@ -1835,12 +1900,12 @@ impl Render for Editor {
             MoveDocEnd => |e, _w, c| e.doc_edge(true, false, c),
             SelectDocStart => |e, _w, c| e.doc_edge(false, true, c),
             SelectDocEnd => |e, _w, c| e.doc_edge(true, true, c),
-            Newline => |e, _w, c| e.exec(Command::Enter, c),
+            Newline => |e, _w, c| if !e.confirm_completion(c) { e.exec(Command::Enter, c) },
             SoftNewline => |e, _w, c| e.exec(Command::ShiftEnter, c),
             PrimaryNewline => |e, _w, c| e.exec(Command::PrimaryEnter, c),
             Backspace => |e, _w, c| e.exec(Command::Backspace, c),
             Delete => |e, _w, c| e.exec(Command::Delete, c),
-            Indent => |e, _w, c| e.exec(Command::Tab, c),
+            Indent => |e, _w, c| if !e.confirm_completion(c) { e.exec(Command::Tab, c) },
             Outdent => |e, _w, c| e.exec(Command::ShiftTab, c),
             SelectAll => |e, _w, c| e.exec(Command::SelectAll, c),
             Undo => |e, w, c| e.undo(w, c),
@@ -1891,6 +1956,10 @@ struct EditorElement {
     /// Misspelled display ranges per leaf.
     misspelled: Rc<Vec<(u64, Range<usize>)>>,
     misspelled_color: Hsla,
+    /// Leaf and display position of the moving end of the selection.
+    focus_at: Option<(u64, usize)>,
+    /// Completion list drawn at `focus_at`.
+    popup: Option<AnyElement>,
     geometry: Geometry,
     block_bounds: BlockBounds,
     focus: FocusHandle,
@@ -1945,7 +2014,7 @@ impl Element for EditorElement {
             let p = g.position_for_index(at);
             Some(Bounds::new(p, size(px(2.), g.caret_height())))
         });
-        let caret_line = self.caret.and_then(|(key, at)| {
+        let caret_line = self.focus_at.and_then(|(key, at)| {
             let g = geo.get(&key)?;
             Some(Bounds::new(
                 g.position_for_index(at),
@@ -1953,6 +2022,9 @@ impl Element for EditorElement {
             ))
         });
         *self.geometry.borrow_mut() = geo;
+        if let (Some(popup), Some(line)) = (self.popup.take(), caret_line) {
+            crate::completion::place_popup(popup, line, window, cx);
+        }
         if self.autoscroll
             && let Some(c) = caret_line
         {

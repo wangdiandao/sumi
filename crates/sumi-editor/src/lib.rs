@@ -8,6 +8,7 @@
 //! images) is produced by `sumi-render` off the editing thread and drawn here
 //! (`docs/architecture.md#rendering-pipeline`).
 
+mod completion;
 mod derived;
 pub mod display;
 mod editor;
@@ -18,11 +19,12 @@ pub mod projection;
 pub mod render;
 pub mod search;
 pub mod spell;
+mod tools;
 
-pub use derived::{DerivedStats, RenderSettings};
+pub use derived::{DerivedStats, RenderSettings, sniff_image};
 pub use editor::{
-    Backspace, CONTEXT, Copy, Cut, Delete, DerivedInfo, DerivedKind, DocumentHost, Editor,
-    EditorEvent, EditorStyle, Indent, Mode, MoveDocEnd, MoveDocStart, MoveDown, MoveLeft,
+    Backspace, CONTEXT, CloseCompletion, Copy, Cut, Delete, DerivedInfo, DerivedKind, DocumentHost,
+    Editor, EditorEvent, EditorStyle, Indent, Mode, MoveDocEnd, MoveDocStart, MoveDown, MoveLeft,
     MoveLineEnd, MoveLineStart, MoveRight, MoveUp, MoveWordLeft, MoveWordRight, Newline, Outdent,
     Paste, PrimaryNewline, Redo, SPELL_DELAY, SelectAll, SelectDocEnd, SelectDocStart, SelectDown,
     SelectLeft, SelectLineEnd, SelectLineStart, SelectRight, SelectUp, SelectWordLeft,
@@ -30,6 +32,7 @@ pub use editor::{
 };
 pub use preview::EditorLabels;
 pub use spell::{SpellConfig, SpellMark};
+pub use tools::{ImageContent, SOURCE_CONTEXT};
 
 /// Stable element identity of the root block at `ix`: its first leaf's node
 /// identity, so unchanged blocks keep their view state across edits.

@@ -7,7 +7,7 @@ use std::time::Instant;
 use sumi_config::{AppDirs, Keymap, Preferences};
 use sumi_persist::{DraftEntry, DraftStore, Persistence};
 use sumi_theme::{Theme, ThemeRegistry};
-use sumi_workspace::{RecentItems, RecentKind};
+use sumi_workspace::{ClosedFiles, RecentItems, RecentKind};
 
 use crate::shell::window::SumiWindow;
 
@@ -23,6 +23,10 @@ pub struct AppState {
     pub theme_id: String,
     /// Current theme.
     pub theme: Theme,
+    /// Whether the system is in dark mode.
+    pub system_dark: bool,
+    /// Files closed in this session ("Reopen Closed File").
+    pub closed_files: ClosedFiles,
     /// Recent files and folders.
     pub recent: RecentItems,
     /// Shortcuts.
@@ -71,6 +75,8 @@ impl AppState {
             themes,
             theme_id,
             theme,
+            system_dark: false,
+            closed_files: ClosedFiles::default(),
             recent,
             keymap,
             persistence: Arc::new(Persistence::new()),
@@ -80,6 +86,40 @@ impl AppState {
             next_document: 1,
             windows: Vec::new(),
         }
+    }
+
+    /// Default Preferences and built-in themes, with user data in `root`.
+    #[cfg(test)]
+    pub fn for_test(root: Option<PathBuf>) -> Self {
+        Self::new(
+            Preferences::default(),
+            root.map(AppDirs::at),
+            ThemeRegistry::builtin(),
+            RecentItems::default(),
+            Keymap::new(&std::collections::BTreeMap::new()),
+            None,
+        )
+    }
+
+    /// Whether the separate dark theme applies now
+    /// (`docs/design/interface.md#dark-mode`).
+    pub fn uses_dark_theme(&self) -> bool {
+        self.system_dark && self.prefs.appearance.separate_dark_theme
+    }
+
+    /// Loads the theme the Preferences select for the current system
+    /// appearance, with the user's theme override files.
+    pub fn select_theme(&mut self) {
+        let id = self
+            .themes
+            .select(&self.prefs.appearance, self.system_dark)
+            .to_owned();
+        let resolved = match &self.dirs {
+            Some(dirs) => self.themes.load(&dirs.themes(), &id),
+            None => self.themes.resolve(&id, None, None),
+        };
+        self.theme_id = resolved.id;
+        self.theme = resolved.theme;
     }
 
     /// Monotonic milliseconds since launch (the clock of all scheduling).

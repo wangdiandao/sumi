@@ -3,8 +3,12 @@
 //! document session (`docs/design/workspace.md#window-model`) and handles
 //! the application commands of that window.
 
-use crate::commands::{ExportWith, OpenRecent, Run, SetTheme};
+mod files;
+pub use files::path_moved;
+
+use crate::commands::{ExportWith, MenuState, OpenRecent, Run, SetTheme};
 use crate::features::display::DisplayModes;
+use crate::features::editing::{EditTools, context_menu};
 use crate::features::export::{ExportPanel, ExportRequest};
 use crate::features::find_bar::{FindBar, FindBarEvent};
 use crate::features::quick_open::{QuickOpen, QuickOpenEvent};
@@ -12,17 +16,18 @@ use crate::features::safety::{DocSafety, SafetyEvent};
 use crate::features::sidebar::{
     DEFAULT_WIDTH, FilesView, NARROW_WIDTH, Sidebar, SidebarEvent, SidebarTab,
 };
-use crate::features::spelling::menu::SpellingAction;
-use crate::features::spelling::window::{WindowSpelling, editor_area};
+use crate::features::spelling::menu::{self as spelling, SpellingAction};
+use crate::features::spelling::window::WindowSpelling;
 use crate::features::status_bar::StatusBar;
+use crate::features::word_count::WordCount;
 use crate::features::workspace::Workspace;
 use crate::session::DocSession;
 use crate::shell::state::AppState;
-use gpui_kit::component::menu::AppMenuBar;
+use gpui_kit::component::menu::{AppMenuBar, ContextMenuExt as _};
 use gpui_kit::*;
 use rust_i18n::t;
 use std::path::{Path, PathBuf};
-use sumi_document::{BlockCommand, Command, InlineFormat};
+use sumi_document::{BlockCommand, Command, InlineFormat, TableCommand};
 use sumi_editor::{Editor, EditorEvent, Mode};
 use sumi_persist::{PersistError, Session};
 
@@ -32,6 +37,7 @@ pub struct SumiWindow {
     menu_bar: Option<Entity<AppMenuBar>>,
     status_bar: Entity<StatusBar>,
     spelling: Entity<WindowSpelling>,
+    word_count: Entity<WordCount>,
     safety: (Entity<DocSafety>, Subscription),
     workspace: Entity<Workspace>,
     sidebar: Entity<Sidebar>,
@@ -51,6 +57,9 @@ pub struct SumiWindow {
     show_status_bar: bool,
     /// Read-Only / Focus / Typewriter Mode and the zoom indicator.
     display: Entity<DisplayModes>,
+    edit_tools: Entity<EditTools>,
+    /// The state the menus were last built from.
+    menu_state: MenuState,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -65,13 +74,16 @@ impl SumiWindow {
             e.set_render_settings(render, cx);
             e
         });
+        let word_count = cx.new(|cx| WordCount::new(editor.clone(), cx));
         let spelling = cx.new(|cx| WindowSpelling::new(&editor, cx));
-        let status_bar = cx.new(|cx| StatusBar::new(editor.clone(), spelling.clone(), cx));
+        let status_bar =
+            cx.new(|cx| StatusBar::new(editor.clone(), word_count.clone(), spelling.clone(), cx));
         let menu_bar = (!cfg!(target_os = "macos")).then(|| AppMenuBar::new(cx));
         let safety = Self::new_safety(&editor, window, cx);
         let workspace = cx.new(|_| Workspace::new());
         let sidebar = cx.new(|cx| Sidebar::new(editor.clone(), workspace.clone(), window, cx));
         let display = cx.new(|_| DisplayModes::new(editor.clone()));
+        let edit_tools = cx.new(|cx| EditTools::new(editor.clone(), cx));
         let sidebar_width = if width <= 1000. {
             NARROW_WIDTH
         } else {
@@ -83,6 +95,11 @@ impl SumiWindow {
                 this.on_editor_event(ev, window, cx);
             }),
             cx.observe_window_bounds(window, |this, window, cx| this.refresh_style(window, cx)),
+            // The separate dark theme follows the system appearance live.
+            cx.observe_window_appearance(window, |_, window, cx| {
+                let dark = crate::bootstrap::is_dark(window.appearance());
+                cx.defer(move |cx| crate::bootstrap::system_appearance_changed(dark, cx));
+            }),
             // View menu check marks follow the active window.
             cx.observe_window_activation(window, |_, window, cx| {
                 if window.is_window_active() {
@@ -99,22 +116,10 @@ impl SumiWindow {
                         cx.defer(move |cx| crate::bootstrap::open_in_new_window(&path, cx));
                     }
                     SidebarEvent::Renamed(from, to) => {
-                        // The open document follows a rename of itself or
-                        // of a folder above it.
-                        if let Some(current) = this.path(cx)
-                            && let Ok(rest) = current.strip_prefix(from)
-                        {
-                            let moved = if rest.as_os_str().is_empty() {
-                                to.clone()
-                            } else {
-                                to.join(rest)
-                            };
-                            this.editor.update(cx, |e, _| {
-                                e.document_mut().set_path(Some(moved));
-                            });
-                            this.update_title(window, cx);
-                            cx.notify();
-                        }
+                        // Open documents follow a rename of themselves or
+                        // of a folder above them.
+                        let (from, to) = (from.clone(), to.clone());
+                        cx.defer(move |cx| path_moved(&from, &to, cx));
                     }
                     SidebarEvent::OpenAt(path, range) => {
                         this.reveal_after_switch = Some((path.clone(), range.clone()));
@@ -137,6 +142,7 @@ impl SumiWindow {
             menu_bar,
             status_bar,
             spelling,
+            word_count,
             safety,
             workspace,
             sidebar,
@@ -150,6 +156,8 @@ impl SumiWindow {
             find_bar: None,
             export,
             display,
+            edit_tools,
+            menu_state: MenuState::default(),
             show_status_bar: AppState::get(cx).prefs.appearance.show_status_bar,
             _subscriptions: subs,
         };
@@ -207,7 +215,37 @@ impl SumiWindow {
 
     /// Read-Only / Focus / Typewriter / Source Code Mode of this window.
     pub fn session_state(&self, cx: &App) -> sumi_config::SessionState {
-        self.display.read(cx).session(cx)
+        let prefs = &AppState::get(cx).prefs;
+        sumi_config::SessionState {
+            has_file: self.path(cx).is_some(),
+            status_bar: self.show_status_bar,
+            word_count: self.word_count.read(cx).is_open(),
+            toolbar: prefs.appearance.show_toolbar,
+            inspector: cfg!(debug_assertions) && prefs.general.debug,
+            ..self.display.read(cx).session(cx)
+        }
+    }
+
+    /// The workspace folder.
+    pub fn folder(&self, cx: &App) -> Option<PathBuf> {
+        self.workspace.read(cx).root().map(Path::to_path_buf)
+    }
+
+    /// Lists the workspace folder again (its filter preferences changed).
+    pub fn refresh_workspace(&self, cx: &mut App) {
+        self.workspace.update(cx, |w, cx| w.refresh(cx));
+    }
+
+    /// Applies the display-mode preferences to the editor.
+    pub fn refresh_display_modes(&self, cx: &mut App) {
+        self.display.update(cx, |d, cx| d.apply(cx));
+    }
+
+    /// Everything the menus of this window depend on.
+    pub fn menu_state(&self, cx: &App) -> MenuState {
+        self.edit_tools
+            .read(cx)
+            .menu_state(self.session_state(cx), cx)
     }
 
     #[cfg(test)]
@@ -221,8 +259,29 @@ impl SumiWindow {
     }
 
     #[cfg(test)]
+    pub(crate) fn edit_tools_for_test(&self) -> Entity<EditTools> {
+        self.edit_tools.clone()
+    }
+
+    #[cfg(test)]
     pub(crate) fn editor_for_test(&self) -> Entity<Editor> {
         self.editor.clone()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn word_count_for_test(&self) -> Entity<WordCount> {
+        self.word_count.clone()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn sidebar_for_test(&self) -> Entity<Sidebar> {
+        self.sidebar.clone()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn tree_names_for_test(&self, cx: &App) -> Vec<String> {
+        let rows = self.workspace.read(cx).rows();
+        rows.iter().map(|r| r.name.clone()).collect()
     }
 
     /// Focuses the editor.
@@ -249,6 +308,11 @@ impl SumiWindow {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
+        if let Some(old) = self.path(cx)
+            && session.document().path() != Some(&old)
+        {
+            cx.global_mut::<AppState>().closed_files.push(&old);
+        }
         let width = f32::from(window.viewport_size().width);
         let style = crate::theme::window_style(width, cx);
         let render = crate::settings::render_settings(&AppState::get(cx).prefs);
@@ -264,11 +328,15 @@ impl SumiWindow {
         self.status_bar
             .update(cx, |s, cx| s.set_editor(editor.clone(), cx));
         self.spelling.update(cx, |s, cx| s.set_editor(&editor, cx));
+        self.word_count
+            .update(cx, |w, cx| w.set_editor(editor.clone(), cx));
         self.safety = Self::new_safety(&editor, window, cx);
         self.sidebar
             .update(cx, |s, cx| s.set_editor(editor.clone(), cx));
         self.display
             .update(cx, |d, cx| d.set_editor(editor.clone(), cx));
+        self.edit_tools
+            .update(cx, |t, cx| t.set_editor(editor.clone(), cx));
         self.find_bar = None;
         self.editor = editor;
         self.update_title(window, cx);
@@ -344,6 +412,7 @@ impl SumiWindow {
         let settings = crate::settings::edit_settings(&AppState::get(cx).prefs);
         self.editor
             .update(cx, |e, _| e.document_mut().set_settings(settings));
+        self.edit_tools.update(cx, |t, cx| t.apply_preferences(cx));
         if let Some(show) = status_bar {
             self.show_status_bar = show;
         }
@@ -364,6 +433,12 @@ impl SumiWindow {
                 cx.notify();
             }
             EditorEvent::SelectionChanged | EditorEvent::Hint(_) => {}
+        }
+        // Enabling conditions and check marks follow the caret.
+        let state = self.menu_state(cx);
+        if state != self.menu_state {
+            self.menu_state = state;
+            cx.defer(crate::bootstrap::refresh_menus);
         }
     }
 
@@ -545,7 +620,10 @@ impl SumiWindow {
 
     fn on_run(&mut self, Run(id): &Run, window: &mut Window, cx: &mut Context<'_, Self>) {
         let id: &'static str = id;
-        if self.display.update(cx, |d, cx| d.run(id, cx)) {
+        if self.display.update(cx, |d, cx| d.run(id, cx)) || self.run_file_command(id, window, cx) {
+            return;
+        }
+        if self.edit_tools.update(cx, |t, cx| t.run(id, window, cx)) {
             return;
         }
         if let Some(cmd) = document_command(id) {
@@ -595,7 +673,24 @@ impl SumiWindow {
             }
             "view.status_bar" => {
                 self.show_status_bar = !self.show_status_bar;
+                cx.defer(crate::bootstrap::refresh_menus);
                 cx.notify();
+            }
+            "view.word_count" => {
+                self.word_count.update(cx, |w, cx| w.toggle(cx));
+                cx.defer(crate::bootstrap::refresh_menus);
+                cx.notify();
+            }
+            // The toolbar is one application-wide preference.
+            "view.toolbar" => cx.defer(|cx| {
+                crate::features::preferences::update(cx, |p| {
+                    p.appearance.show_toolbar = !p.appearance.show_toolbar;
+                });
+            }),
+            // A19: the GPUI inspector, in builds that have it.
+            #[cfg(debug_assertions)]
+            "view.dev_tools" if AppState::get(cx).prefs.general.debug => {
+                window.toggle_inspector(cx);
             }
             "view.fullscreen" => window.toggle_fullscreen(),
             "view.switch_documents" => {
@@ -646,6 +741,7 @@ impl SumiWindow {
             "file.quick_open" => self.open_quick_open(window, cx),
             help if help.starts_with("help.") => crate::features::help::run(help, window, cx),
             "file.preferences" => cx.defer(crate::features::preferences::open),
+            "file.export_settings" => cx.defer(crate::features::preferences::open_export),
             "file.properties" => {
                 crate::features::file_settings::open(self.editor.clone(), window, cx);
             }
@@ -734,13 +830,11 @@ impl SumiWindow {
     fn on_set_theme(
         &mut self,
         SetTheme(id): &SetTheme,
-        window: &mut Window,
+        _: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
         let id = id.clone();
-        window.defer(cx, move |window, cx| {
-            crate::bootstrap::set_theme(&id, window, cx)
-        });
+        cx.defer(move |cx| crate::bootstrap::set_theme(&id, cx));
     }
 
     /// Opens `dir` as this window's workspace and shows the Files page.
@@ -904,20 +998,9 @@ impl SumiWindow {
         self.editor.update(cx, |e, cx| e.commit_surface(cx));
         let has_path = self.path(cx).is_some();
         if save_as || !has_path {
-            let dir = self
-                .path(cx)
-                .and_then(|p| p.parent().map(Path::to_path_buf))
-                .or_else(|| std::env::current_dir().ok())
-                .unwrap_or_default();
-            let name = self
-                .path(cx)
-                .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
-                .unwrap_or_else(|| {
-                    sumi_persist::suggested_file_name(&t!("app.untitled"), &AppState::get(cx).prefs)
-                });
-            let rx = cx.prompt_for_new_path(&dir, Some(&name));
+            let asked = self.ask_save_path(cx);
             cx.spawn_in(window, async move |this, cx| {
-                if let Ok(Ok(Some(path))) = rx.await {
+                if let Some(path) = asked.await {
                     this.update_in(cx, |this, window, cx| this.write(Some(path), window, cx))
                         .ok();
                 }
@@ -926,6 +1009,23 @@ impl SumiWindow {
         } else {
             self.write(None, window, cx);
         }
+    }
+
+    /// Shows the save dialog, suggesting the document's folder and name.
+    fn ask_save_path(&self, cx: &mut Context<'_, Self>) -> Task<Option<PathBuf>> {
+        let dir = self
+            .path(cx)
+            .and_then(|p| p.parent().map(Path::to_path_buf))
+            .or_else(|| std::env::current_dir().ok())
+            .unwrap_or_default();
+        let name = self
+            .path(cx)
+            .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .unwrap_or_else(|| {
+                sumi_persist::suggested_file_name(&t!("app.untitled"), &AppState::get(cx).prefs)
+            });
+        let rx = cx.prompt_for_new_path(&dir, Some(&name));
+        cx.spawn(async move |_, _| rx.await.ok()?.ok()?)
     }
 
     fn write(
@@ -1076,6 +1176,16 @@ impl SumiWindow {
     /// closes the window.
     fn settle_and_close(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) {
         self.settle_draft(cx);
+        let (file, folder) = (self.path(cx), self.folder(cx));
+        let me = window.window_handle();
+        let last = cx.update_global::<AppState, _>(|s, _| {
+            if let Some(path) = &file {
+                s.closed_files.push(path);
+            }
+            s.windows.retain(|(h, v)| *h != me && v.upgrade().is_some());
+            s.windows.is_empty()
+        });
+        crate::features::startup::window_closing(file, folder, last, cx);
         window.remove_window();
     }
 }
@@ -1083,6 +1193,7 @@ impl SumiWindow {
 /// Document commands reachable from menus and shortcuts.
 fn document_command(id: &str) -> Option<Command> {
     use BlockCommand as B;
+    use TableCommand as T;
     Some(match id {
         "edit.select_block" => Command::SelectBlock,
         "edit.select_line" => Command::SelectLine,
@@ -1124,6 +1235,23 @@ fn document_command(id: &str) -> Option<Command> {
         "format.highlight" => Command::ToggleFormat(InlineFormat::Highlight),
         "format.superscript" => Command::ToggleFormat(InlineFormat::Superscript),
         "format.subscript" => Command::ToggleFormat(InlineFormat::Subscript),
+        "format.inline_math" => Command::ToggleFormat(InlineFormat::Math),
+        "format.comment" => Command::ToggleFormat(InlineFormat::Comment),
+        "format.link" => Command::Link,
+        "format.insert_image" => Command::Image,
+        "table.row_above" => Command::Table(T::InsertRowAbove),
+        // Primary+Enter: outside a table it starts a paragraph below.
+        "table.row_below" => Command::PrimaryEnter,
+        "table.column_left" => Command::Table(T::InsertColumnLeft),
+        "table.column_right" => Command::Table(T::InsertColumnRight),
+        "table.move_row_up" => Command::Table(T::MoveRowUp),
+        "table.move_row_down" => Command::Table(T::MoveRowDown),
+        "table.move_column_left" => Command::Table(T::MoveColumnLeft),
+        "table.move_column_right" => Command::Table(T::MoveColumnRight),
+        "table.delete_row" => Command::Table(T::DeleteRow),
+        "table.delete_column" => Command::Table(T::DeleteColumn),
+        "table.prettify" => Command::Table(T::Prettify),
+        "table.delete" => Command::Table(T::DeleteTable),
         "format.clear" => Command::ClearFormat,
         _ => return None,
     })
@@ -1147,6 +1275,7 @@ impl Render for SumiWindow {
             .on_action(cx.listener(Self::on_set_theme))
             .on_action(cx.listener(Self::on_export_with))
             .on_action(cx.listener(Self::on_spelling))
+            .on_drop(cx.listener(Self::on_drop_paths))
             .on_scroll(cx.listener(|this, ev: &ScrollEvent, _, cx| {
                 this.display.update(cx, |d, cx| d.on_wheel(ev, cx));
             }));
@@ -1187,8 +1316,53 @@ impl Render for SumiWindow {
             .flex_1()
             .min_h_0()
             .relative()
-            .child(editor_area(&self.editor))
-            .child(self.display.clone());
+            .child({
+                let (tools, display) = (self.edit_tools.clone(), self.display.clone());
+                div()
+                    .id("editing-area")
+                    .size_full()
+                    .child(self.editor.clone())
+                    .context_menu(move |menu, window, cx| {
+                        // Spelling comes first; the rest depends on the caret.
+                        let editor = tools.read(cx).editor().clone();
+                        let (tools, display) = (tools.clone(), display.clone());
+                        spelling::popup(menu, &editor, window, cx, move |menu, window, cx| {
+                            context_menu::build(&tools, &display, menu, window, cx)
+                        })
+                    })
+            })
+            .child(self.display.clone())
+            .child(self.edit_tools.clone());
+        // The word-count popover and the toolbar float at the bottom; both
+        // are hidden in Source Code Mode.
+        if !source {
+            let toolbar = AppState::get(cx).prefs.appearance.show_toolbar;
+            if toolbar {
+                let zoom = AppState::get(cx).prefs.appearance.zoom;
+                let mut width = f32::from(window.viewport_size().width) / zoom;
+                if self.show_sidebar && !narrow {
+                    width -= self.sidebar_width;
+                }
+                content = content.child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .bottom(crate::theme::ui_px(12.))
+                        .flex()
+                        .justify_center()
+                        .child(crate::features::toolbar::render(&self.editor, width, cx)),
+                );
+            }
+            // Above the toolbar when both are open.
+            content = content.child(
+                div()
+                    .absolute()
+                    .right(crate::theme::ui_px(16.))
+                    .bottom(crate::theme::ui_px(if toolbar { 64. } else { 8. }))
+                    .child(self.word_count.clone()),
+            );
+        }
         // Export / print / import notifications: a banner at the top of the
         // content viewport, hidden while the find bar is open.
         if self.find_bar.is_none() && self.export.read(cx).is_visible() {

@@ -12,9 +12,11 @@ use gpui_kit::{
     Bounds, Entity, EntityInputHandler as _, Focusable as _, Modifiers, MouseButton,
     TestAppContext, VisualTestContext, point,
 };
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::io::Cursor;
 use std::path::Path;
+use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use sumi_document::{Selection, TextEdit};
@@ -212,8 +214,13 @@ impl App<'_> {
         let editor = self.editor();
         // Opening the menu looks the suggestions up.
         self.vcx.update(|window, cx| {
+            // Each mode has its own menu.
+            if editor.read(cx).mode() == Mode::Source {
+                native(NativeMenu::new(), &editor, cx);
+                return;
+            }
             PopupMenu::build(window, cx, |menu, window, cx| {
-                popup(menu, &editor, window, cx)
+                popup(menu, &editor, window, cx, |menu, _, _| menu)
             });
         });
         self.vcx.run_until_parked();
@@ -661,4 +668,30 @@ fn ignored_words_apply_to_a_document_opened_later(cx: &mut TestAppContext) {
     });
     app.settle();
     assert_eq!(app.marks(), ["helo"], "the new editor is checked");
+}
+
+/// Suggestions that arrive after the menu opened rebuild it; the editing
+/// entries below them must be added again.
+#[gpui_kit::test]
+fn late_suggestions_keep_the_editing_entries(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = open(dir.path(), "This sentense is wrong.", cx);
+    app.settle();
+    app.caret(7);
+    let editor = app.editor();
+    // Every wait times out at once, as for a slow dictionary.
+    app.vcx.executor().set_block_on_ticks(0..=0);
+    let built = Rc::new(Cell::new(0));
+    let count = built.clone();
+    let _menu = app.vcx.update(|window, cx| {
+        PopupMenu::build(window, cx, |menu, window, cx| {
+            popup(menu, &editor, window, cx, move |menu, _, _| {
+                count.set(count.get() + 1);
+                menu
+            })
+        })
+    });
+    assert_eq!(built.get(), 1);
+    app.settle();
+    assert_eq!(built.get(), 2, "rebuilt with the editing entries");
 }

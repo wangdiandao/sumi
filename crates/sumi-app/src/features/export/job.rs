@@ -6,10 +6,10 @@ use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
 use sumi_export::command::CommandOutput;
-use sumi_export::html::{ContentOptions, PlainMath};
+use sumi_export::html::{ContentOptions, HtmlFlavor, PlainMath, build_html};
 use sumi_export::pandoc::{PANDOC_TIMEOUT, Pandoc, SystemRunner};
 use sumi_export::pdf::PdfDate;
-use sumi_export::profile::{ExportProfile, ExportSettings, PdfOptions};
+use sumi_export::profile::{ExportProfile, ExportSettings, HtmlPlainOptions, PdfOptions};
 use sumi_export::{
     CancelToken, ExportEnv, ExportError, ExportOutcome, ExportSnapshot, ExportStyle, External,
     FontSet,
@@ -96,6 +96,27 @@ fn with_env<R>(snapshot: &ExportSnapshot, env: &JobEnv, f: impl FnOnce(&ExportEn
         created: env.created,
         read_yaml_overrides: env.read_yaml_overrides,
     })
+}
+
+/// HTML without styles of a Markdown fragment (copy commands): the content
+/// of `<body>` only.
+pub fn fragment_html(snapshot: &ExportSnapshot, env: &JobEnv) -> String {
+    let provider = AppRenderProvider::new(snapshot, env.render.clone());
+    let html = build_html(
+        snapshot,
+        HtmlFlavor::Plain {
+            options: &HtmlPlainOptions::default(),
+            math: env.plain_math,
+        },
+        &provider,
+        env.content,
+    )
+    .html;
+    html.split_once("<body>")
+        .and_then(|(_, rest)| rest.rsplit_once("</body>"))
+        .map_or(html.as_str(), |(body, _)| body)
+        .trim()
+        .to_owned()
 }
 
 /// Runs an export and its after-export command.

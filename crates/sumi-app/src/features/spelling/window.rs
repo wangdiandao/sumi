@@ -6,13 +6,12 @@ use super::session::{SpellSession, SpellState};
 use super::{language_name, menu, service};
 use crate::commands::Run;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::menu::ContextMenuExt as _;
 use gpui_kit::component::{ActiveTheme as _, Sizable as _};
 use gpui_kit::*;
 use rust_i18n::t;
 use std::cell::Cell;
 use std::rc::Rc;
-use sumi_editor::{Editor, Mode};
+use sumi_editor::Editor;
 
 /// Group whose hover reveals the status bar button.
 pub const STATUS_GROUP: &str = "status-bar";
@@ -194,25 +193,4 @@ impl WindowSpelling {
                 .into_any_element(),
         )
     }
-}
-
-/// The editor with the Live Preview context menu. Source Code Mode has the
-/// code editor's own menu (see [`Editor::set_source_menu`]).
-pub fn editor_area(editor: &Entity<Editor>) -> impl IntoElement + use<> {
-    let weak = editor.downgrade();
-    div()
-        .id("editor-area")
-        .size_full()
-        .child(editor.clone())
-        .context_menu(move |popup, window, cx| {
-            let Some(editor) = weak.upgrade() else {
-                return popup;
-            };
-            let e = editor.read(cx);
-            if e.mode() == Mode::Source {
-                return popup;
-            }
-            let focus = e.focus_handle(cx);
-            menu::popup(popup.action_context(focus), &editor, window, cx)
-        })
 }
