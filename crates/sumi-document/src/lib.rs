@@ -9,6 +9,7 @@
 //! in by the caller (a controlled clock in tests).
 
 pub mod commands;
+mod context;
 mod document;
 pub mod find;
 mod history;
@@ -16,7 +17,10 @@ mod model;
 pub mod outline;
 mod settings;
 
-pub use commands::{BlockCommand, Command, InlineFormat, Outcome, TableCommand, execute};
+pub use commands::{
+    BlockCommand, CodeSource, Command, InlineFormat, Outcome, TableCommand, code_source_at, execute,
+};
+pub use context::{CaretContext, caret_context, plain_text};
 pub use document::{
     CommitEvent, Document, Fingerprint, SaveSnapshot, TransactionError, minimal_diff,
 };

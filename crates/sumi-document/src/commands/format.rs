@@ -3,7 +3,7 @@
 use super::{Ctx, Plan};
 use crate::document::{Document, FormatIntent};
 use crate::model::{Selection, TextEdit};
-use sumi_syntax::{BlockKind, InlineKind, InlineToken};
+use sumi_syntax::{BlockKind, InlineKind, InlineToken, ParseOptions};
 
 /// Formats toggled by Bold, Italic, … commands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -24,6 +24,10 @@ pub enum InlineFormat {
     Superscript,
     /// `<u>…</u>`
     Underline,
+    /// `$…$`, or `\(…\)` while only LaTeX delimiters are enabled.
+    Math,
+    /// `<!-- … -->`
+    Comment,
 }
 
 impl InlineFormat {
@@ -39,6 +43,27 @@ impl InlineFormat {
             Self::Subscript => ("~", "~"),
             Self::Superscript => ("^", "^"),
             Self::Underline => ("<u>", "</u>"),
+            Self::Math => ("$", "$"),
+            Self::Comment => ("<!-- ", " -->"),
+        }
+    }
+
+    /// Delimiters able to wrap `content` that the active dialect recognizes:
+    /// inline math is written as `\(…\)` while `$…$` is switched off.
+    #[must_use]
+    pub fn delimiters_in(self, content: &str, opts: &ParseOptions) -> (String, String) {
+        if self == Self::Math && !opts.inline_math && opts.latex_delimiters {
+            return ("\\(".to_owned(), "\\)".to_owned());
+        }
+        self.delimiters_for(content)
+    }
+
+    /// Whether wrapping `content` would end the markup early.
+    fn cannot_wrap(self, content: &str) -> bool {
+        match self {
+            Self::Math => content.contains('$') || content.contains("\\)"),
+            Self::Comment => content.contains("-->") || content.starts_with("->"),
+            _ => false,
         }
     }
 
@@ -79,6 +104,8 @@ impl InlineFormat {
                 | (Self::Subscript, InlineKind::Subscript)
                 | (Self::Superscript, InlineKind::Superscript)
                 | (Self::Underline, InlineKind::Underline)
+                | (Self::Math, InlineKind::InlineMath { .. })
+                | (Self::Comment, InlineKind::HtmlComment)
         )
     }
 }
@@ -156,23 +183,94 @@ fn leaves_in(
         .collect()
 }
 
-/// Toggle `format` on a non-empty selection.
-pub(crate) fn toggle(doc: &Document, format: InlineFormat) -> Plan {
+/// Inline tokens of `leaf`; a comment token's content excludes `<!--`/`-->`
+/// and one padding space on each side.
+fn tokens(ctx: &Ctx<'_>, leaf: usize) -> Vec<InlineToken> {
+    fn trim(ctx: &Ctx<'_>, tokens: &mut [InlineToken]) {
+        for t in tokens {
+            if t.kind == InlineKind::HtmlComment {
+                t.content = comment_content(ctx.slice(t.raw.clone()), t.raw.start);
+            }
+            trim(ctx, &mut t.children);
+        }
+    }
+    let mut toks = ctx.inlines(leaf);
+    trim(ctx, &mut toks);
+    toks
+}
+
+/// Content range of the comment `source` starting at scalar `start`.
+fn comment_content(source: &str, start: usize) -> std::ops::Range<usize> {
+    let n = source.chars().count();
+    if n < 7 {
+        return start + n..start + n;
+    }
+    let inner: Vec<char> = source.chars().skip(4).take(n - 7).collect();
+    let mut r = start + 4..start + n - 3;
+    if inner.first() == Some(&' ') {
+        r.start += 1;
+    }
+    if inner.len() > 1 && inner.last() == Some(&' ') {
+        r.end -= 1;
+    }
+    r
+}
+
+/// Comments opening a line form an HTML block without inline tokens: removes
+/// the comment around the selection there.
+pub(crate) fn uncomment_block(doc: &Document) -> Option<Plan> {
     let sel = doc.selection();
     let range = sel.ordered();
     let ctx = Ctx::new(doc);
+    let block = ctx.block(ctx.leaf_at(range.start)?);
+    if block.kind != BlockKind::HtmlBlock {
+        return None;
+    }
+    let source = ctx.slice(block.range.clone());
+    let mut from = 0;
+    while let Some(open) = source[from..].find("<!--").map(|i| from + i) {
+        let close = source[open + 4..].find("-->").map(|i| open + 4 + i + 3)?;
+        let start = block.range.start + source[..open].chars().count();
+        let raw = start..start + source[open..close].chars().count();
+        if raw.start <= range.start && range.end <= raw.end {
+            let content = comment_content(&source[open..close], start);
+            let edits = vec![
+                TextEdit::delete(raw.start..content.start),
+                TextEdit::delete(content.end..raw.end),
+            ];
+            let s = sel.mapped(&edits);
+            return Some(Plan::edit(edits, Selection::range(s.anchor, s.focus)));
+        }
+        from = close;
+    }
+    None
+}
+
+/// Toggle `format` on a non-empty selection.
+pub(crate) fn toggle(doc: &Document, format: InlineFormat) -> Plan {
+    let sel = doc.selection();
+    let mut range = sel.ordered();
+    let ctx = Ctx::new(doc);
+    let opts = &doc.settings().parse;
+    if format == InlineFormat::Math {
+        // `$ x $` is not a formula: outer spaces stay outside.
+        let content = ctx.slice(range.clone());
+        let lead = content.len() - content.trim_start().len();
+        range.start += content[..lead].chars().count();
+        range.end = range.start + content.trim().chars().count();
+    }
     let leaves = leaves_in(doc, &range);
     if leaves.is_empty() {
         return Plan::Noop;
     }
     // Remove the layer only if every selected leaf range already has it.
     let all_styled = leaves.iter().all(|(leaf, r)| {
-        let toks = ctx.inlines(*leaf);
+        let toks = tokens(&ctx, *leaf);
         find_innermost(&toks, r, format).is_some()
     });
     let mut edits: Vec<TextEdit> = Vec::new();
     for (leaf, r) in &leaves {
-        let toks = ctx.inlines(*leaf);
+        let toks = tokens(&ctx, *leaf);
         if all_styled {
             let Some(t) = find_innermost(&toks, r, format) else {
                 continue;
@@ -205,10 +303,16 @@ pub(crate) fn toggle(doc: &Document, format: InlineFormat) -> Plan {
                 edits.push(TextEdit::delete(t.content.end..t.raw.end));
             }
             let content = ctx.slice(r.clone());
-            let (open, close) = format.delimiters_for(content);
+            if content.is_empty() || (inner.is_empty() && format.cannot_wrap(content)) {
+                continue;
+            }
+            let (open, close) = format.delimiters_in(content, opts);
             edits.push(TextEdit::insert(r.start, open));
             edits.push(TextEdit::insert(r.end, close));
         }
+    }
+    if edits.is_empty() {
+        return Plan::Noop;
     }
     edits.sort_by_key(|e| (e.range.start, e.range.end));
     // Map the selection so it keeps covering the same visible text and direction.

@@ -32,6 +32,12 @@ See [versioning and releases](docs/release.md) for the version policy, the versi
 - Welcome page on the first launch to choose the interface language; Help > Welcome reopens it.
 - Update checks against the project's GitHub Releases: automatic shortly after launch and daily (on by default, optionally including pre-releases), and Help > Check for Updates. The update window shows the release notes with Download, Skip This Version and Remind Me Later; on Windows the installer is downloaded, its SHA-256 verified, installed silently and Sumi restarts.
 - Help menu: bundled Quick Start, Markdown Reference, Install and Use Pandoc, Custom Themes, Use Images, Data Recovery and Version Control, Credits and Change Log documents; Project Website, Source Repository, Feedback and About.
+- Paragraph > Table: Insert Table with a size dialog (Primary+T), insert, move and delete rows and columns, Copy Table, Format Table Source and Delete Table.
+- Paragraph > Code Tools: Copy Code Content and Auto Indent for the selected or all code of a code block.
+- Edit: Copy as Plain Text, Markdown (Primary+Shift+C) or HTML Code, Copy without Theme Styling, Copy Image Content, Paste as Plain Text (Primary+Shift+V), Jump To, Refresh All Math Expressions, line endings and Insert Final Newline on Save.
+- Format: Inline Math, Comment, Hyperlink (Primary+K, selects the target inside a link) and Insert Image (Primary+Shift+I).
+- Emoji autocomplete: type a colon and a few letters, then choose with the arrow keys and Enter or Tab (Preferences > Editor, on by default).
+- Context menu in the editing area with the commands for the clicked text, table, code block, link or image.
 
 ### Platform & Packaging
 

@@ -3,8 +3,9 @@
 //! document session (`docs/design/workspace.md#window-model`) and handles
 //! the application commands of that window.
 
-use crate::commands::{ExportWith, OpenRecent, Run, SetTheme};
+use crate::commands::{ExportWith, MenuState, OpenRecent, Run, SetTheme};
 use crate::features::display::DisplayModes;
+use crate::features::editing::{EditTools, context_menu};
 use crate::features::export::{ExportPanel, ExportRequest};
 use crate::features::find_bar::{FindBar, FindBarEvent};
 use crate::features::quick_open::{QuickOpen, QuickOpenEvent};
@@ -16,11 +17,11 @@ use crate::features::status_bar::StatusBar;
 use crate::features::workspace::Workspace;
 use crate::session::DocSession;
 use crate::shell::state::AppState;
-use gpui_kit::component::menu::AppMenuBar;
+use gpui_kit::component::menu::{AppMenuBar, ContextMenuExt as _};
 use gpui_kit::*;
 use rust_i18n::t;
 use std::path::{Path, PathBuf};
-use sumi_document::{BlockCommand, Command, InlineFormat};
+use sumi_document::{BlockCommand, Command, InlineFormat, TableCommand};
 use sumi_editor::{Editor, EditorEvent, Mode};
 use sumi_persist::{PersistError, Session};
 
@@ -48,6 +49,9 @@ pub struct SumiWindow {
     show_status_bar: bool,
     /// Read-Only / Focus / Typewriter Mode and the zoom indicator.
     display: Entity<DisplayModes>,
+    edit_tools: Entity<EditTools>,
+    /// The state the menus were last built from.
+    menu_state: MenuState,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -68,6 +72,7 @@ impl SumiWindow {
         let workspace = cx.new(|_| Workspace::new());
         let sidebar = cx.new(|cx| Sidebar::new(editor.clone(), workspace.clone(), window, cx));
         let display = cx.new(|_| DisplayModes::new(editor.clone()));
+        let edit_tools = cx.new(|cx| EditTools::new(editor.clone(), cx));
         let sidebar_width = if width <= 1000. {
             NARROW_WIDTH
         } else {
@@ -144,6 +149,8 @@ impl SumiWindow {
             find_bar: None,
             export,
             display,
+            edit_tools,
+            menu_state: MenuState::default(),
             show_status_bar: AppState::get(cx).prefs.appearance.show_status_bar,
             _subscriptions: subs,
         };
@@ -204,9 +211,21 @@ impl SumiWindow {
         self.display.read(cx).session(cx)
     }
 
+    /// Everything the menus of this window depend on.
+    pub fn menu_state(&self, cx: &App) -> MenuState {
+        self.edit_tools
+            .read(cx)
+            .menu_state(self.session_state(cx), cx)
+    }
+
     #[cfg(test)]
     pub(crate) fn display_for_test(&self) -> Entity<DisplayModes> {
         self.display.clone()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn edit_tools_for_test(&self) -> Entity<EditTools> {
+        self.edit_tools.clone()
     }
 
     #[cfg(test)]
@@ -257,6 +276,8 @@ impl SumiWindow {
             .update(cx, |s, cx| s.set_editor(editor.clone(), cx));
         self.display
             .update(cx, |d, cx| d.set_editor(editor.clone(), cx));
+        self.edit_tools
+            .update(cx, |t, cx| t.set_editor(editor.clone(), cx));
         self.find_bar = None;
         self.editor = editor;
         self.update_title(window, cx);
@@ -332,6 +353,7 @@ impl SumiWindow {
         let settings = crate::settings::edit_settings(&AppState::get(cx).prefs);
         self.editor
             .update(cx, |e, _| e.document_mut().set_settings(settings));
+        self.edit_tools.update(cx, |t, cx| t.apply_preferences(cx));
         if let Some(show) = status_bar {
             self.show_status_bar = show;
         }
@@ -352,6 +374,12 @@ impl SumiWindow {
                 cx.notify();
             }
             EditorEvent::SelectionChanged | EditorEvent::Hint(_) => {}
+        }
+        // Enabling conditions and check marks follow the caret.
+        let state = self.menu_state(cx);
+        if state != self.menu_state {
+            self.menu_state = state;
+            cx.defer(crate::bootstrap::refresh_menus);
         }
     }
 
@@ -534,6 +562,9 @@ impl SumiWindow {
     fn on_run(&mut self, Run(id): &Run, window: &mut Window, cx: &mut Context<'_, Self>) {
         let id: &'static str = id;
         if self.display.update(cx, |d, cx| d.run(id, cx)) {
+            return;
+        }
+        if self.edit_tools.update(cx, |t, cx| t.run(id, window, cx)) {
             return;
         }
         if let Some(cmd) = document_command(id) {
@@ -1059,6 +1090,7 @@ impl SumiWindow {
 /// Document commands reachable from menus and shortcuts.
 fn document_command(id: &str) -> Option<Command> {
     use BlockCommand as B;
+    use TableCommand as T;
     Some(match id {
         "edit.select_block" => Command::SelectBlock,
         "edit.select_line" => Command::SelectLine,
@@ -1100,6 +1132,23 @@ fn document_command(id: &str) -> Option<Command> {
         "format.highlight" => Command::ToggleFormat(InlineFormat::Highlight),
         "format.superscript" => Command::ToggleFormat(InlineFormat::Superscript),
         "format.subscript" => Command::ToggleFormat(InlineFormat::Subscript),
+        "format.inline_math" => Command::ToggleFormat(InlineFormat::Math),
+        "format.comment" => Command::ToggleFormat(InlineFormat::Comment),
+        "format.link" => Command::Link,
+        "format.insert_image" => Command::Image,
+        "table.row_above" => Command::Table(T::InsertRowAbove),
+        // Primary+Enter: outside a table it starts a paragraph below.
+        "table.row_below" => Command::PrimaryEnter,
+        "table.column_left" => Command::Table(T::InsertColumnLeft),
+        "table.column_right" => Command::Table(T::InsertColumnRight),
+        "table.move_row_up" => Command::Table(T::MoveRowUp),
+        "table.move_row_down" => Command::Table(T::MoveRowDown),
+        "table.move_column_left" => Command::Table(T::MoveColumnLeft),
+        "table.move_column_right" => Command::Table(T::MoveColumnRight),
+        "table.delete_row" => Command::Table(T::DeleteRow),
+        "table.delete_column" => Command::Table(T::DeleteColumn),
+        "table.prettify" => Command::Table(T::Prettify),
+        "table.delete" => Command::Table(T::DeleteTable),
         "format.clear" => Command::ClearFormat,
         _ => return None,
     })
@@ -1162,8 +1211,18 @@ impl Render for SumiWindow {
             .flex_1()
             .min_h_0()
             .relative()
-            .child(self.editor.clone())
-            .child(self.display.clone());
+            .child({
+                let (tools, display) = (self.edit_tools.clone(), self.display.clone());
+                div()
+                    .id("editing-area")
+                    .size_full()
+                    .child(self.editor.clone())
+                    .context_menu(move |menu, window, cx| {
+                        context_menu::build(&tools, &display, menu, window, cx)
+                    })
+            })
+            .child(self.display.clone())
+            .child(self.edit_tools.clone());
         // Export / print / import notifications: a banner at the top of the
         // content viewport, hidden while the find bar is open.
         if self.find_bar.is_none() && self.export.read(cx).is_visible() {

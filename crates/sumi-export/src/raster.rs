@@ -198,6 +198,36 @@ pub fn rasterize(doc: &PagedDocument, index: usize, ratio: f32) -> Result<Pixmap
     Ok(pix)
 }
 
+/// Rasterizes an SVG picture to PNG at twice its size, on a transparent
+/// background (Copy Image Content).
+///
+/// # Errors
+///
+/// [`ExportError::Image`] for an invalid or too large picture.
+pub fn svg_to_png(svg: &str) -> Result<Vec<u8>, ExportError> {
+    const RATIO: f32 = 2.0;
+    let fonts = svg.contains("<text").then(|| {
+        let mut db = resvg::usvg::fontdb::Database::new();
+        db.load_system_fonts();
+        std::sync::Arc::new(db)
+    });
+    let tree = resvg::usvg::Tree::from_str(svg, &crate::layout::svg_options(fonts))
+        .map_err(|e| ExportError::Image(e.to_string()))?;
+    let w = (tree.size().width() * RATIO).ceil().max(1.0) as u32;
+    let h = (tree.size().height() * RATIO).ceil().max(1.0) as u32;
+    if u64::from(w) * u64::from(h) > MAX_PIXELS {
+        return Err(ExportError::Image(format!("image too large: {w}x{h}")));
+    }
+    let mut pix =
+        Pixmap::new(w, h).ok_or_else(|| ExportError::Image(format!("cannot allocate {w}x{h}")))?;
+    resvg::render(
+        &tree,
+        Transform::from_scale(RATIO, RATIO),
+        &mut pix.as_mut(),
+    );
+    encode(&pix, RasterFormat::Png)
+}
+
 /// Encodes a rasterized page.
 ///
 /// # Errors

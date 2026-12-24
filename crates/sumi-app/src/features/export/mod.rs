@@ -671,7 +671,11 @@ fn syntax_palette(cx: &App) -> SyntaxPalette {
 }
 
 /// Inputs for an export or print with `theme`.
-fn job_env(theme: &sumi_theme::Theme, resource_root: Option<PathBuf>, cx: &App) -> JobEnv {
+pub(crate) fn job_env(
+    theme: &sumi_theme::Theme,
+    resource_root: Option<PathBuf>,
+    cx: &App,
+) -> JobEnv {
     let prefs = &AppState::get(cx).prefs;
     let m = &prefs.markdown;
     let numbering = match m.math_numbering {

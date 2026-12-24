@@ -641,6 +641,23 @@ impl DerivedStore {
         self.code_styles.clone()
     }
 
+    /// Drops all math results; the next [`Self::sync`] renders them again
+    /// while the previous output stays visible.
+    pub(crate) fn refresh_math(&mut self) {
+        self.cache
+            .invalidate_where(|k| k.kind == RendererKind::Math);
+        let document = self.document;
+        self.scheduler
+            .cancel_where(|i| i.document == document && i.kind == RendererKind::Math);
+        for ((_, kind), slot) in &mut self.slots {
+            if *kind == RendererKind::Math {
+                slot.wanted.node_revision = NodeRevision(!slot.wanted.node_revision.0);
+            }
+        }
+        self.synced = None;
+        self.generation += 1;
+    }
+
     /// What image references resolve against.
     pub(crate) fn base(&self) -> &ResolveBase {
         &self.base
