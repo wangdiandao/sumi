@@ -52,6 +52,13 @@ impl LanguageTag {
     }
 }
 
+/// The language checked before any other is chosen or detected.
+impl Default for LanguageTag {
+    fn default() -> Self {
+        Self::from_static(crate::dictionary::DEFAULT_TAG)
+    }
+}
+
 impl fmt::Display for LanguageTag {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)

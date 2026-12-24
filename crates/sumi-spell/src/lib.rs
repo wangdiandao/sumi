@@ -18,6 +18,7 @@
 
 mod catalog;
 mod check;
+mod checksums;
 mod detect;
 mod dictionary;
 mod error;
@@ -26,7 +27,8 @@ mod tag;
 mod user_dict;
 
 pub use catalog::{
-    CatalogEntry, DownloadUrls, SOURCE_REPOSITORY, SOURCE_REVISION, catalog, catalog_entry,
+    CatalogEntry, DownloadFiles, DownloadUrls, FileDigest, RemoteFile, SOURCE_REPOSITORY,
+    SOURCE_REVISION, catalog, catalog_entry,
 };
 pub use check::{Misspelling, SpellChecker, SpellingActions, word_at};
 pub use detect::{AutoLanguage, SAMPLE_CHARS, detect_language, language_sample, resolve_auto};
@@ -37,4 +39,4 @@ pub use store::{
     LanguageListItem,
 };
 pub use tag::{LanguageTag, SpellSetting};
-pub use user_dict::UserDictionary;
+pub use user_dict::{UserDictionary, WordSet};

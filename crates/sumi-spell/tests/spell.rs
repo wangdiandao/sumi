@@ -10,8 +10,8 @@ use std::sync::OnceLock;
 use sumi_config::AppDirs;
 use sumi_spell::{
     CancelToken, DictionaryFetcher, DictionaryFiles, DictionaryStore, FetchError,
-    InstalledDictionary, LanguageTag, Misspelling, SpellChecker, SpellDictionary, SpellingActions,
-    UserDictionary, catalog_entry, word_at,
+    InstalledDictionary, LanguageTag, Misspelling, RemoteFile, SpellChecker, SpellDictionary,
+    SpellingActions, UserDictionary, WordSet, catalog_entry, word_at,
 };
 
 const TINY_AFF: &str = "SET UTF-8\nTRY aehlltw\n";
@@ -282,8 +282,9 @@ impl FakeFetcher {
 }
 
 impl DictionaryFetcher for FakeFetcher {
-    fn fetch(&self, url: &str, cancel: &CancelToken) -> Result<Vec<u8>, FetchError> {
-        self.urls.borrow_mut().push(url.to_owned());
+    fn fetch(&self, file: &RemoteFile, cancel: &CancelToken) -> Result<Vec<u8>, FetchError> {
+        let url = &file.url;
+        self.urls.borrow_mut().push(url.clone());
         if let Some(e) = &self.fail {
             return Err(e.clone());
         }
@@ -399,4 +400,17 @@ fn language_list_filters_and_reports_install_state() {
         .collect();
     assert_eq!(english, ["en-US", "en-GB"]);
     assert_eq!(store.language_list("").len(), sumi_spell::catalog().len());
+}
+
+#[test]
+fn ignored_words_are_accepted_but_not_learned() {
+    let dir = tempfile::tempdir().unwrap();
+    let user = UserDictionary::empty(dir.path().join("user.dic"));
+    let mut ignored = WordSet::default();
+    ignored.insert("wrod");
+    let checker = SpellChecker::new(en_us(), &user).ignoring(&ignored);
+    assert!(checker.check("Wrod wrod", &[]).is_empty());
+    assert_eq!(checker.check("wrods", &[]).len(), 1);
+    assert_eq!(checker.actions("wrod"), SpellingActions::default());
+    assert!(!user.path().exists());
 }

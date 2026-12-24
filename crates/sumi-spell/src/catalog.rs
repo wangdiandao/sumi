@@ -8,6 +8,7 @@
 //! (`docs/design/quality.md#network-privacy`); this module only describes
 //! where the files live, the transfer itself belongs to `sumi-net`.
 
+use crate::checksums::CHECKSUMS;
 use crate::tag::LanguageTag;
 
 /// Commit of `wooorm/dictionaries` that downloads are pinned to.
@@ -37,6 +38,43 @@ pub struct DownloadUrls {
     pub dic: String,
     /// License text shipped next to the dictionary.
     pub license: String,
+}
+
+/// Expected size and SHA-256 of a catalog file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FileDigest {
+    /// Size in bytes.
+    pub size: u64,
+    /// Lowercase hex SHA-256.
+    pub sha256: &'static str,
+}
+
+/// One file to download, with what is needed to verify it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteFile {
+    /// Pinned `https://` location.
+    pub url: String,
+    /// Expected size and digest.
+    pub digest: FileDigest,
+}
+
+/// The files of one downloadable dictionary.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DownloadFiles {
+    /// Affix file (`.aff`).
+    pub aff: RemoteFile,
+    /// Word list (`.dic`).
+    pub dic: RemoteFile,
+    /// License text shipped next to the dictionary.
+    pub license: RemoteFile,
+}
+
+impl DownloadFiles {
+    /// Total size in bytes.
+    #[must_use]
+    pub const fn total_size(&self) -> u64 {
+        self.aff.digest.size + self.dic.digest.size + self.license.digest.size
+    }
 }
 
 impl CatalogEntry {
@@ -74,8 +112,34 @@ impl CatalogEntry {
         DownloadUrls {
             aff: format!("{base}/index.aff"),
             dic: format!("{base}/index.dic"),
-            license: format!("{base}/license"),
+            license: format!("{base}/{}", self.license_file()),
         }
+    }
+
+    /// Estonian and Basque ship no license file; their readme states the
+    /// license and the source.
+    fn license_file(&self) -> &'static str {
+        match self.tag {
+            "et" | "eu" => "readme.md",
+            _ => "license",
+        }
+    }
+
+    /// The files to download with their digests at [`SOURCE_REVISION`];
+    /// `None` for bundled dictionaries.
+    #[must_use]
+    pub fn download_files(&self) -> Option<DownloadFiles> {
+        let ix = CHECKSUMS
+            .binary_search_by_key(&self.tag, |(tag, _)| tag)
+            .ok()?;
+        let [aff, dic, license] = CHECKSUMS[ix].1;
+        let urls = self.download_urls();
+        let file = |url, digest| RemoteFile { url, digest };
+        Some(DownloadFiles {
+            aff: file(urls.aff, aff),
+            dic: file(urls.dic, dic),
+            license: file(urls.license, license),
+        })
     }
 }
 
@@ -103,13 +167,6 @@ const CATALOG: &[CatalogEntry] = &[
         "(GPL-2.0 OR LGPL-2.1 OR MPL-1.1)",
         false,
     ),
-    entry(
-        "br",
-        "br",
-        "Breton",
-        "(GPL-2.0 OR LGPL-2.1 OR MPL-1.1)",
-        false,
-    ),
     entry("ca", "ca", "Catalan", "(GPL-2.0 OR LGPL-2.1)", false),
     entry(
         "ca-valencia",
@@ -120,13 +177,6 @@ const CATALOG: &[CatalogEntry] = &[
     ),
     entry("cs", "cs", "Czech", "GPL-2.0", false),
     entry("cy", "cy", "Welsh", "LGPL-3.0", false),
-    entry(
-        "da",
-        "da",
-        "Danish",
-        "(GPL-2.0 OR LGPL-2.1 OR MPL-1.1)",
-        false,
-    ),
     entry("de", "de", "German", "(GPL-2.0 OR GPL-3.0)", false),
     entry(
         "de-AT",
@@ -355,7 +405,6 @@ const CATALOG: &[CatalogEntry] = &[
     entry("fy", "fy", "Western Frisian", "GPL-3.0", false),
     entry("ga", "ga", "Irish", "GPL-2.0", false),
     entry("gd", "gd", "Scottish Gaelic", "GPL-3.0", false),
-    entry("gl", "gl", "Galician", "GPL-3.0", false),
     entry("he", "he", "Hebrew", "AGPL-3.0", false),
     entry("hr", "hr", "Croatian", "(LGPL-2.1 OR SISSL)", false),
     entry(
@@ -366,20 +415,12 @@ const CATALOG: &[CatalogEntry] = &[
         false,
     ),
     entry(
-        "hy",
-        "hy",
-        "Armenian",
-        "(GPL-2.0 OR LGPL-2.1 OR MPL-1.1)",
-        false,
-    ),
-    entry(
         "hyw",
         "hyw",
         "Western Armenian",
         "(GPL-2.0 OR LGPL-2.1 OR MPL-1.1)",
         false,
     ),
-    entry("ia", "ia", "Interlingua", "GPL-3.0", false),
     entry("ie", "ie", "Interlingue", "Apache-2.0", false),
     entry("is", "is", "Icelandic", "CC-BY-SA-3.0", false),
     entry("it", "it", "Italian", "GPL-3.0", false),
@@ -391,16 +432,13 @@ const CATALOG: &[CatalogEntry] = &[
         "(GPL-2.0 OR LGPL-2.1 OR MPL-1.1)",
         false,
     ),
-    entry("la", "la", "Latin", "GPL-2.0", false),
     entry("lb", "lb", "Luxembourgish", "EUPL-1.1", false),
     entry("lt", "lt", "Lithuanian", "BSD-3-Clause", false),
     entry("ltg", "ltg", "Latgalian", "LGPL-2.1", false),
     entry("lv", "lv", "Latvian", "LGPL-2.1", false),
     entry("mk", "mk", "Macedonian", "GPL-3.0", false),
-    entry("mn", "mn", "Mongolian", "LPPL-1.3c", false),
     entry("nb", "nb", "Norwegian Bokmål", "GPL-2.0", false),
     entry("nds", "nds", "Low German", "GPL-3.0", false),
-    entry("ne", "ne", "Nepali", "LGPL-2.1", false),
     entry("nl", "nl", "Dutch", "(BSD-3-Clause OR CC-BY-3.0)", false),
     entry("nn", "nn", "Norwegian Nynorsk", "GPL-2.0", false),
     entry("oc", "oc", "Occitan", "GPL-2.0", false),
@@ -461,12 +499,15 @@ const CATALOG: &[CatalogEntry] = &[
         "Apache-2.0",
         false,
     ),
-    entry("tr", "tr", "Turkish", "MIT", false),
     entry("uk", "uk", "Ukrainian", "GPL-3.0", false),
     entry("vi", "vi", "Vietnamese", "GPL-2.0", false),
 ];
 
 /// Every language Sumi can check, bundled or downloadable, in repository order.
+///
+/// The repository's Breton, Danish, Galician, Armenian, Interlingua, Latin,
+/// Mongolian, Nepali and Turkish dictionaries are left out: `spellbook`
+/// rejects their files (A8), so offering them would only end in an error.
 #[must_use]
 pub fn catalog() -> &'static [CatalogEntry] {
     CATALOG
@@ -499,6 +540,13 @@ mod tests {
     }
 
     #[test]
+    fn languages_spellbook_cannot_load_are_not_offered() {
+        for tag in ["br", "da", "gl", "hy", "ia", "la", "mn", "ne", "tr"] {
+            assert!(catalog_entry(&LanguageTag::from_static(tag)).is_none());
+        }
+    }
+
+    #[test]
     fn only_english_us_and_uk_are_bundled() {
         let bundled: Vec<_> = catalog()
             .iter()
@@ -506,6 +554,21 @@ mod tests {
             .map(|e| e.tag)
             .collect();
         assert_eq!(bundled, ["en-US", "en-GB"]);
+    }
+
+    #[test]
+    fn every_downloadable_dictionary_has_digests() {
+        assert!(CHECKSUMS.is_sorted_by_key(|(tag, _)| *tag));
+        for e in catalog() {
+            let files = e.download_files();
+            assert_eq!(files.is_none(), e.is_bundled(), "{}", e.tag);
+            for f in files.iter().flat_map(|f| [&f.aff, &f.dic, &f.license]) {
+                assert_eq!(f.digest.sha256.len(), 64, "{}", f.url);
+                assert!(f.digest.size > 0, "{}", f.url);
+            }
+        }
+        let et = catalog_entry(&LanguageTag::from_static("et")).unwrap();
+        assert!(et.download_urls().license.ends_with("/et/readme.md"));
     }
 
     #[test]
