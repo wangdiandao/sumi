@@ -444,7 +444,23 @@ pub fn refresh_menus(cx: &mut App) {
 
 /// Switches the theme and stores the choice in Preferences.
 pub fn set_theme(id: &str, window: &mut Window, cx: &mut App) {
-    let theme = cx.update_global::<AppState, _>(|s, _| {
+    let theme = select_theme(id, cx);
+    let zoom = AppState::get(cx).prefs.appearance.zoom;
+    crate::theme::apply_ui(&theme, zoom, Some(window), cx);
+    restyle_windows(cx);
+}
+
+/// Switches the theme from outside a document window (Preferences): the
+/// same steps as [`set_theme`].
+pub fn switch_theme(id: &str, cx: &mut App) {
+    let theme = select_theme(id, cx);
+    let zoom = AppState::get(cx).prefs.appearance.zoom;
+    crate::theme::apply_ui(&theme, zoom, None, cx);
+    restyle_windows(cx);
+}
+
+fn select_theme(id: &str, cx: &mut App) -> sumi_theme::Theme {
+    cx.update_global::<AppState, _>(|s, _| {
         let resolved = match &s.dirs {
             Some(dirs) => s.themes.load(&dirs.themes(), id),
             None => s.themes.resolve(id, None, None),
@@ -454,9 +470,10 @@ pub fn set_theme(id: &str, window: &mut Window, cx: &mut App) {
         s.prefs.appearance.theme = resolved.id;
         s.save_preferences();
         resolved.theme
-    });
-    let zoom = AppState::get(cx).prefs.appearance.zoom;
-    crate::theme::apply_ui(&theme, zoom, Some(window), cx);
+    })
+}
+
+fn restyle_windows(cx: &mut App) {
     let windows = AppState::get(cx).windows.clone();
     for (handle, view) in windows {
         if let Some(view) = view.upgrade() {

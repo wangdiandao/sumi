@@ -107,14 +107,18 @@ impl AppState {
         sumi_document::DocumentId(id)
     }
 
-    /// Records an opened or saved file in the recent list and persists it.
+    /// Records an opened or saved file in the recent list and persists it,
+    /// unless Preferences turned recording off.
     pub fn record_recent(&mut self, path: &Path) {
+        if !self.prefs.file.record_recent {
+            return;
+        }
         if self.recent.record(RecentKind::File, path).unwrap_or(false) {
             self.save_recent();
         }
     }
 
-    /// Persists the Preferences (`preferences.json`).
+    /// Writes the Preferences to the preferences file.
     pub fn save_preferences(&self) {
         if let Some(dirs) = &self.dirs {
             let _ = std::fs::create_dir_all(dirs.root());

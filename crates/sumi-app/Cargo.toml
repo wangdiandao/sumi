@@ -23,6 +23,7 @@ sumi-workspace.workspace = true
 sumi-host.workspace = true
 sumi-editor.workspace = true
 sumi-render.workspace = true
+sumi-spell.workspace = true
 gpui-kit.workspace = true
 serde_json.workspace = true
 rust-i18n.workspace = true
