@@ -41,6 +41,12 @@ See [versioning and releases](docs/release.md) for the version policy, the versi
 - Files and folders dropped into the window open, import or insert a link, per file kind as set in Preferences.
 - Preferences > Export and File > Export > Export Settings: add, remove, rename and reorder export profiles, and edit their options, after-export actions and the global export options.
 - View > Developer Tools (Shift+F12) opens the interface inspector in debug builds when debugging is enabled.
+- Paragraph > Table: Insert Table with a size dialog (Primary+T), insert, move and delete rows and columns, Copy Table, Format Table Source and Delete Table.
+- Paragraph > Code Tools: Copy Code Content and Auto Indent for the selected or all code of a code block.
+- Edit: Copy as Plain Text, Markdown (Primary+Shift+C) or HTML Code, Copy without Theme Styling, Copy Image Content, Paste as Plain Text (Primary+Shift+V), Jump To, Refresh All Math Expressions, line endings and Insert Final Newline on Save.
+- Format: Inline Math, Comment, Hyperlink (Primary+K, selects the target inside a link) and Insert Image (Primary+Shift+I).
+- Emoji autocomplete: type a colon and a few letters, then choose with the arrow keys and Enter or Tab (Preferences > Editor, on by default).
+- Context menu in the editing area with the commands for the clicked text, table, code block, link or image.
 
 ### Platform & Packaging
 

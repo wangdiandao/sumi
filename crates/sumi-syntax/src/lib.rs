@@ -15,12 +15,14 @@
 //!   text, so unedited regions are always written back verbatim.
 
 mod block;
+mod emoji;
 mod html_block;
 mod inline;
 mod parser;
 mod tree;
 
 pub use block::{Align, Block, BlockKind, CalloutKind, MathDelimiter, NodeId};
+pub use emoji::{EmojiMatch, search_emoji};
 pub use inline::{InlineKind, InlineToken, LinkForm, parse_inlines, visible_text};
 pub use parser::is_thematic_break;
 pub use tree::{IdAllocator, LinkDefinition, SyntaxTree, TextChange, TreeDiff, normalize_label};

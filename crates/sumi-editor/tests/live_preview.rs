@@ -161,3 +161,72 @@ fn select_reveals_a_match(cx: &mut TestAppContext) {
     let sel = vcx.update(|_, cx| editor.read(cx).selection());
     assert_eq!((sel.start(), sel.end()), (9, 14));
 }
+
+fn completions(
+    editor: &Entity<Editor>,
+    vcx: &mut VisualTestContext,
+) -> Option<(Vec<&'static str>, usize)> {
+    vcx.run_until_parked();
+    vcx.update(|_, cx| editor.read(cx).completions())
+}
+
+#[gpui_kit::test]
+fn emoji_completion_inserts_the_selected_shortcode(cx: &mut TestAppContext) {
+    let (editor, vcx) = open(cx, "");
+    vcx.simulate_input("a :");
+    assert_eq!(completions(&editor, vcx), None, "needs a letter");
+    vcx.simulate_input("smile");
+    let (names, selected) = completions(&editor, vcx).unwrap();
+    assert_eq!((names[0], selected), ("smile", 0));
+    // Arrows move in the list, not in the text; Enter confirms.
+    vcx.simulate_keystrokes("down");
+    assert_eq!(completions(&editor, vcx).unwrap().1, 1);
+    vcx.simulate_keystrokes("up up");
+    assert_eq!(completions(&editor, vcx).unwrap().1, names.len() - 1);
+    vcx.simulate_keystrokes("down enter");
+    assert_eq!(text(&editor, vcx), "a :smile:");
+    assert_eq!(completions(&editor, vcx), None);
+    // One undo step back to the typed text.
+    vcx.update(|window, cx| editor.update(cx, |e, cx| e.undo(window, cx)));
+    assert_eq!(text(&editor, vcx), "a :smile");
+}
+
+#[gpui_kit::test]
+fn emoji_completion_closes_and_never_applies_stale_results(cx: &mut TestAppContext) {
+    let (editor, vcx) = open(cx, "");
+    vcx.simulate_input(":ta");
+    vcx.simulate_keystrokes("escape");
+    assert_eq!(completions(&editor, vcx), None);
+    vcx.simulate_input("d");
+    assert!(completions(&editor, vcx).is_some());
+    vcx.simulate_keystrokes("backspace");
+    assert!(completions(&editor, vcx).is_some(), "deleting updates it");
+    vcx.simulate_keystrokes("left");
+    assert_eq!(completions(&editor, vcx), None, "moving away closes it");
+    vcx.simulate_keystrokes("end");
+    vcx.simulate_input("d");
+    vcx.simulate_keystrokes("tab");
+    assert!(text(&editor, vcx).starts_with(':') && text(&editor, vcx).ends_with(':'));
+}
+
+#[gpui_kit::test]
+fn emoji_completion_stays_out_of_code_and_times(cx: &mut TestAppContext) {
+    let (editor, vcx) = open(cx, "```\n\n```");
+    vcx.update(|_, cx| {
+        editor.update(cx, |e, cx| {
+            e.select(sumi_document::Selection::caret(4), cx);
+        });
+    });
+    vcx.simulate_input(":smile");
+    assert_eq!(completions(&editor, vcx), None);
+    vcx.update(|_, cx| {
+        editor.update(cx, |e, cx| {
+            e.run(&sumi_document::Command::SelectAll, cx);
+        });
+    });
+    vcx.simulate_input("10:30");
+    assert_eq!(completions(&editor, vcx), None);
+    vcx.update(|_, cx| editor.update(cx, |e, _| e.set_emoji_autocomplete(false)));
+    vcx.simulate_input(" :smile");
+    assert_eq!(completions(&editor, vcx), None, "switched off");
+}

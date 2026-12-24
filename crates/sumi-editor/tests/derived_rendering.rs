@@ -194,3 +194,16 @@ fn inline_formulas_render(cx: &mut TestAppContext) {
     assert_eq!(inline.len(), 4, "{v:?}");
     assert!(inline.iter().all(|i| i.image && !i.pending), "{v:?}");
 }
+
+#[gpui_kit::test]
+fn refresh_math_renders_again(cx: &mut TestAppContext) {
+    let (editor, vcx) = open(cx, "a\n\n$$\nx\n$$\n");
+    let committed = |vcx: &mut VisualTestContext| {
+        vcx.update(|_, cx| editor.update(cx, |e, cx| e.flush_derived(cx)));
+        vcx.run_until_parked();
+        vcx.update(|_, cx| editor.read(cx).derived_stats().committed)
+    };
+    let before = committed(vcx);
+    vcx.update(|_, cx| editor.update(cx, |e, cx| e.refresh_math(cx)));
+    assert!(committed(vcx) > before);
+}

@@ -2,6 +2,7 @@
 
 pub mod display;
 pub mod drop;
+pub mod editing;
 pub mod export;
 pub mod file_preview;
 pub mod file_settings;

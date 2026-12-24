@@ -453,18 +453,16 @@ pub fn refresh_menus(cx: &mut App) {
     });
     // Check marks and read-only states follow the active window.
     let active = cx.active_window();
-    let session = AppState::get(cx)
+    let state = AppState::get(cx)
         .windows
         .iter()
         .find(|(h, _)| Some(*h) == active)
         .and_then(|(_, v)| v.upgrade())
-        .map(|v| v.read(cx).session_state(cx))
+        .map(|v| v.read(cx).menu_state(cx))
         .unwrap_or_default();
-    let menus = commands::menus(&recent, &themes, &current, &export, session);
+    let menus = commands::menus(&recent, &themes, &current, &export, state);
     GlobalState::global_mut(cx).set_app_menus(menus.into_iter().map(Menu::owned).collect());
-    cx.set_menus(commands::menus(
-        &recent, &themes, &current, &export, session,
-    ));
+    cx.set_menus(commands::menus(&recent, &themes, &current, &export, state));
     let windows = AppState::get(cx).windows.clone();
     for (_, view) in windows {
         if let Some(view) = view.upgrade() {
