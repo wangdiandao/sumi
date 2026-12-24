@@ -1,0 +1,12 @@
+Package: sumi
+Version: @VERSION@
+Architecture: @ARCH@
+Maintainer: Sumi contributors <@HOMEPAGE@>
+Installed-Size: @INSTALLED_SIZE@
+Depends: @DEPENDS@
+Section: editors
+Priority: optional
+Homepage: @HOMEPAGE@
+Description: Markdown editor with Live Preview
+ Sumi is a Markdown editor whose Live Preview renders headings, emphasis,
+ tables, math, diagrams and code in place while the markup stays editable.
