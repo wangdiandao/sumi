@@ -351,6 +351,10 @@ fn open_theme_folder(_: &mut Window, cx: &mut App) {
     }
 }
 
+fn check_updates(window: &mut Window, cx: &mut App) {
+    crate::features::help::run("help.check_updates", window, cx);
+}
+
 fn reset_dialogs(_: &mut Window, cx: &mut App) {
     super::update(cx, |p| p.general.dismissed_dialogs.clear());
 }
@@ -1134,6 +1138,7 @@ pub(crate) fn build_pages(
                 group(
                     "general.updates",
                     vec![
+                        button("general.check_updates", check_updates),
                         switch(
                             "general.auto_check_updates",
                             |p| p.general.auto_check_updates,

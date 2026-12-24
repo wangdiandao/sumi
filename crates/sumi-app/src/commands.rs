@@ -137,6 +137,27 @@ const VIEW: &[&str] = &[
     "view.zoom_in",
     "view.zoom_out",
 ];
+const HELP: &[&str] = &[
+    "help.whats_new",
+    "-",
+    "help.quick_start",
+    "help.markdown_reference",
+    "help.pandoc",
+    "help.custom_themes",
+    "help.images",
+    "help.recovery",
+    "-",
+    "help.credits",
+    "help.changelog",
+    "-",
+    "help.website",
+    "help.repository",
+    "help.feedback",
+    "-",
+    "help.check_updates",
+    "help.welcome",
+    "help.about",
+];
 
 /// The check mark of a mode command in the View menu.
 fn checked(id: &str, session: SessionState) -> bool {
@@ -197,7 +218,7 @@ fn action_for(id: &str) -> Option<Box<dyn Action>> {
 }
 
 fn implemented() -> impl Iterator<Item = &'static str> {
-    [FILE, EDIT, PARAGRAPH, FORMAT, VIEW]
+    [FILE, EDIT, PARAGRAPH, FORMAT, VIEW, HELP]
         .into_iter()
         .flat_map(|m| m.iter().copied())
         .flat_map(|e| {
@@ -387,6 +408,7 @@ pub fn menus(
             items: theme_items,
             disabled: false,
         },
+        menu("menu.help", HELP),
     ]
 }
 

@@ -7927,6 +7927,7 @@ dependencies = [
  "sumi-editor",
  "sumi-export",
  "sumi-host",
+ "sumi-net",
  "sumi-persist",
  "sumi-render",
  "sumi-spell",
