@@ -39,11 +39,47 @@ pub struct LaunchRequest {
 }
 
 impl LaunchRequest {
+    /// The request of a macOS open-files event: the local paths of its
+    /// `file:` URLs, in order. Other URLs are skipped.
+    #[must_use]
+    pub fn from_file_urls<S: AsRef<str>>(urls: &[S]) -> Self {
+        Self {
+            paths: urls
+                .iter()
+                .filter_map(|u| file_url_path(u.as_ref()))
+                .collect(),
+            new_window: false,
+        }
+    }
+
     /// True when the request names no path and does not ask for a new window.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.paths.is_empty() && !self.new_window
     }
+}
+
+/// The path of a local `file:` URL.
+fn file_url_path(url: &str) -> Option<PathBuf> {
+    let rest = url.strip_prefix("file://")?;
+    let path = rest.strip_prefix("localhost").unwrap_or(rest);
+    if !path.starts_with('/') {
+        return None; // another host
+    }
+    let bytes = path.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            let hex = path.get(i + 1..i + 3)?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok().map(PathBuf::from)
 }
 
 /// Result of [`parse_launch_args`].
@@ -151,6 +187,25 @@ mod tests {
 
     fn parse(args: &[&str]) -> ParsedLaunch {
         parse_launch_args(args.iter().copied(), &cwd())
+    }
+
+    #[test]
+    fn file_urls_become_paths() {
+        let urls = [
+            "file:///Users/me/My%20Notes/%E7%AC%94%E8%AE%B0.md",
+            "https://example.com/a.md",
+            "file://localhost/tmp/b.md",
+            "file://server/share/c.md",
+            "file:///tmp/bad%2",
+            "file:///tmp/%",
+        ];
+        assert_eq!(
+            LaunchRequest::from_file_urls(&urls).paths,
+            [
+                PathBuf::from("/Users/me/My Notes/笔记.md"),
+                PathBuf::from("/tmp/b.md")
+            ]
+        );
     }
 
     #[test]

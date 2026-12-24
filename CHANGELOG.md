@@ -52,3 +52,4 @@ See [versioning and releases](docs/release.md) for the version policy, the versi
 ### Platform & Packaging
 
 - Installers for all three platforms: a per-user Windows setup (`Sumi-<version>-windows-<arch>-setup.exe`) with optional Markdown file association and PATH entry and silent `/S` install for updates, a macOS DMG whose `Sumi.app` opens Markdown documents, and a Linux AppImage and `.deb` with a desktop entry and `text/markdown` association; every release lists SHA-256 checksums (`.sha256` and `SHA256SUMS.txt`).
+- macOS: files opened from Finder or with `open -a Sumi` open in Sumi, also while it is running.
