@@ -64,7 +64,7 @@ pub fn run() -> ExitCode {
     let recent = dirs.as_ref().map_or_else(RecentItems::default, |d| {
         RecentItems::load(&d.recent_items(), PathCase::native()).0
     });
-    let request = parsed.request;
+    let mut request = parsed.request;
     // Drafts of an abnormal exit are found here; temporary resources left
     // by a crash are removed (`docs/design/rendering.md#cancellation-cleanup`).
     let drafts = dirs
@@ -78,58 +78,73 @@ pub fn run() -> ExitCode {
         .map(|(registry, _)| std::sync::Arc::new(registry));
 
     // The bundled SVG icon set (A20).
-    gpui_kit::application()
-        .with_assets(gpui_kit::assets::Assets)
-        .run(move |cx| {
-            gpui_kit::init(cx);
-            // The fonts bundled with the themes (OFL, `sumi-theme/fonts`).
-            let fonts = sumi_theme::BUNDLED_FONTS
-                .iter()
-                .map(|f| std::borrow::Cow::Borrowed(f.data))
-                .collect();
-            let _ = cx.text_system().add_fonts(fonts);
-            let mut state = AppState::new(prefs, dirs, themes, recent, keymap, drafts);
-            if let (Some(d), Some(temp)) = (&state.dirs, temp) {
-                let support = crate::containers::support(d, temp);
-                state.persistence =
-                    std::sync::Arc::new(sumi_persist::Persistence::new().with_containers(support));
+    let app = gpui_kit::application().with_assets(gpui_kit::assets::Assets);
+    // macOS hands over files opened in Finder or with `open -a` as URLs;
+    // those of the launch itself arrive before `run` calls back.
+    let (opened, open_requests) = std::sync::mpsc::channel();
+    app.on_open_urls(move |urls| {
+        let request = LaunchRequest::from_file_urls(&urls);
+        // An event without local files opens nothing.
+        if !request.paths.is_empty() {
+            let _ = opened.send(request);
+        }
+    });
+    app.run(move |cx| {
+        gpui_kit::init(cx);
+        // The fonts bundled with the themes (OFL, `sumi-theme/fonts`).
+        let fonts = sumi_theme::BUNDLED_FONTS
+            .iter()
+            .map(|f| std::borrow::Cow::Borrowed(f.data))
+            .collect();
+        let _ = cx.text_system().add_fonts(fonts);
+        let mut state = AppState::new(prefs, dirs, themes, recent, keymap, drafts);
+        if let (Some(d), Some(temp)) = (&state.dirs, temp) {
+            let support = crate::containers::support(d, temp);
+            state.persistence =
+                std::sync::Arc::new(sumi_persist::Persistence::new().with_containers(support));
+        }
+        state.system_dark = is_dark(cx.window_appearance());
+        state.select_theme();
+        crate::theme::apply_ui(&state.theme, state.prefs.appearance.zoom, None, cx);
+        cx.bind_keys(sumi_editor::bindings());
+        let bindings = commands::bindings(&state.keymap, cx);
+        cx.bind_keys(bindings);
+        cx.set_global(state);
+        crate::features::spelling::start(cx);
+        refresh_menus(cx);
+        request
+            .paths
+            .extend(open_requests.try_iter().flat_map(|r| r.paths));
+        if request.paths.is_empty() {
+            crate::features::startup::open(cx);
+        } else {
+            handle_launch(&request, cx);
+        }
+        cx.on_app_quit(|cx| {
+            crate::features::startup::quitting(cx);
+            async {}
+        })
+        .detach();
+        cx.defer(offer_recovery);
+        // The welcome page after the first installation
+        // (`docs/design/product.md#welcome-page`).
+        if first_launch {
+            cx.defer(crate::features::welcome::page::open);
+        }
+        crate::features::welcome::updates::start(cx);
+        if let Some(primary) = primary {
+            listen_for_launches(*primary, cx);
+        }
+        if cfg!(target_os = "macos") {
+            handle_requests(open_requests, cx);
+        }
+        cx.on_window_closed(|cx, _| {
+            if cx.windows().is_empty() {
+                cx.quit();
             }
-            state.system_dark = is_dark(cx.window_appearance());
-            state.select_theme();
-            crate::theme::apply_ui(&state.theme, state.prefs.appearance.zoom, None, cx);
-            cx.bind_keys(sumi_editor::bindings());
-            let bindings = commands::bindings(&state.keymap, cx);
-            cx.bind_keys(bindings);
-            cx.set_global(state);
-            crate::features::spelling::start(cx);
-            refresh_menus(cx);
-            if request.paths.is_empty() {
-                crate::features::startup::open(cx);
-            } else {
-                handle_launch(&request, cx);
-            }
-            cx.on_app_quit(|cx| {
-                crate::features::startup::quitting(cx);
-                async {}
-            })
-            .detach();
-            cx.defer(offer_recovery);
-            // The welcome page after the first installation
-            // (`docs/design/product.md#welcome-page`).
-            if first_launch {
-                cx.defer(crate::features::welcome::page::open);
-            }
-            crate::features::welcome::updates::start(cx);
-            if let Some(primary) = primary {
-                listen_for_launches(*primary, cx);
-            }
-            cx.on_window_closed(|cx, _| {
-                if cx.windows().is_empty() {
-                    cx.quit();
-                }
-            })
-            .detach();
-        });
+        })
+        .detach();
+    });
     ExitCode::SUCCESS
 }
 
@@ -209,8 +224,18 @@ fn listen_for_launches(primary: sumi_host::PrimaryInstance, cx: &mut App) {
     let Ok((server, rx)) = primary.serve_channel() else {
         return;
     };
-    cx.spawn(async move |cx| {
+    // The server stops when it is dropped; it lives as long as the app.
+    cx.spawn(async move |_| {
         let _server = server;
+        std::future::pending::<()>().await;
+    })
+    .detach();
+    handle_requests(rx, cx);
+}
+
+/// Opens the requests that arrive while the application runs.
+fn handle_requests(rx: std::sync::mpsc::Receiver<LaunchRequest>, cx: &mut App) {
+    cx.spawn(async move |cx| {
         loop {
             cx.background_executor()
                 .timer(Duration::from_millis(100))
