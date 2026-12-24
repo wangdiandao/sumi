@@ -19,6 +19,7 @@ Sumi 通过多 crate Workspace 强制单向依赖，完整拓扑与各 crate 职
 - **无头核心（`crates/sumi-{text,syntax,document,config,theme,render,persist,workspace,host,export,spell,net}`）**：承载文档模型、方言解析与序列化、编辑命令语义、派生渲染、持久化、工作区、设置、主题、导出、拼写与联网服务，零 GPUI 依赖。`sumi-host` 的平台实现隔离在 `src/platform/{windows,macos,linux}/`。
 - **编辑表面（`crates/sumi-editor`）**：基于 GPUI Kit 的即时预览与源代码模式表面，只做输入路由与呈现，编辑语义调用 `sumi-document`。
 - **桌面主程序（`crates/sumi-app`）**：`shell/` + `features/*` 垂直功能切片、命令注册表、多窗口同步枢纽与国际化资源。
+- **仓库自动化（`xtask`）与打包（`packaging/`）**：`cargo run -p xtask -- deps` 守护依赖方向；`cargo run -p xtask -- dist` 以 `packaging/` 中的输入构建安装包（见[安装包方案](release.zh.md#packaging-layout)）。
 - 根 `Cargo.toml` 统一声明 `[workspace.package]`、`[workspace.dependencies]` 与 `[workspace.lints]`；GPUI 栈只以 `gpui-kit` 一个依赖引入（见[技术栈锁定](architecture.zh.md#tech-stack)）。Workspace 依赖方向由自动化测试守护，任何 `sumi-editor` / `sumi-app` 以外的 crate 引入 GPUI 都视为失败。
 
 <a id="coding-conventions"></a>
