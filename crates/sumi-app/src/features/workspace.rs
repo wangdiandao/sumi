@@ -509,6 +509,7 @@ mod tests {
 
     use super::Workspace;
     use crate::shell::state::AppState;
+    use crate::shell::sync::canonical;
     use gpui_kit::{AppContext as _, Entity, TestAppContext};
 
     fn state() -> AppState {
@@ -546,7 +547,7 @@ mod tests {
             watching: false,
             ..Workspace::new()
         });
-        let root = dir.path().to_path_buf();
+        let root = canonical(dir.path());
         ws.update(cx, |w, cx| w.open(root, cx));
         cx.run_until_parked();
         // Folders first, natural order; dot entries are hidden.
@@ -558,7 +559,7 @@ mod tests {
                 (0, "b.md".to_owned())
             ]
         );
-        let sub = dir.path().join("sub");
+        let sub = canonical(dir.path()).join("sub");
         ws.update(cx, |w, cx| w.toggle(&sub, cx));
         assert_eq!(names(&ws, cx)[1], (1, "c.md".to_owned()));
         let mut docs = cx.read(|cx| ws.read(cx).documents());
@@ -580,7 +581,7 @@ mod tests {
             watching: false,
             ..Workspace::new()
         });
-        let root = dir.path().to_path_buf();
+        let root = canonical(dir.path());
         ws.update(cx, |w, cx| w.open(root.clone(), cx));
         cx.run_until_parked();
 
@@ -634,7 +635,7 @@ First words.
             watching: false,
             ..Workspace::new()
         });
-        let root = dir.path().to_path_buf();
+        let root = canonical(dir.path());
         ws.update(cx, |w, cx| w.open(root, cx));
         cx.run_until_parked();
         let items = cx.read(|cx| ws.read(cx).items());
