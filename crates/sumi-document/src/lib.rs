@@ -14,6 +14,7 @@ pub mod find;
 mod history;
 mod model;
 pub mod outline;
+pub mod prose;
 mod settings;
 
 pub use commands::{BlockCommand, Command, InlineFormat, Outcome, TableCommand, execute};

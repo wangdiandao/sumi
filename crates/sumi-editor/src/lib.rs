@@ -17,17 +17,19 @@ mod preview;
 pub mod projection;
 pub mod render;
 pub mod search;
+pub mod spell;
 
 pub use derived::{DerivedStats, RenderSettings};
 pub use editor::{
     Backspace, CONTEXT, Copy, Cut, Delete, DerivedInfo, DerivedKind, DocumentHost, Editor,
     EditorEvent, EditorStyle, Indent, Mode, MoveDocEnd, MoveDocStart, MoveDown, MoveLeft,
     MoveLineEnd, MoveLineStart, MoveRight, MoveUp, MoveWordLeft, MoveWordRight, Newline, Outdent,
-    Paste, PrimaryNewline, Redo, SelectAll, SelectDocEnd, SelectDocStart, SelectDown, SelectLeft,
-    SelectLineEnd, SelectLineStart, SelectRight, SelectUp, SelectWordLeft, SelectWordRight,
-    SoftNewline, Undo, bindings,
+    Paste, PrimaryNewline, Redo, SPELL_DELAY, SelectAll, SelectDocEnd, SelectDocStart, SelectDown,
+    SelectLeft, SelectLineEnd, SelectLineStart, SelectRight, SelectUp, SelectWordLeft,
+    SelectWordRight, SoftNewline, SourceMenu, SpellTarget, Undo, bindings,
 };
 pub use preview::EditorLabels;
+pub use spell::{SpellConfig, SpellMark};
 
 /// Stable element identity of the root block at `ix`: its first leaf's node
 /// identity, so unchanged blocks keep their view state across edits.

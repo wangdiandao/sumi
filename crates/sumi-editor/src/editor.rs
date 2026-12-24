@@ -3,6 +3,10 @@
 //! platform input handler (IME, A16) and switches between Live Preview and
 //! Source Code Mode (`docs/design/editing.md`).
 
+mod spelling;
+
+pub use spelling::{SPELL_DELAY, SourceMenu, SpellTarget};
+
 use crate::derived::{
     DerivedStats, DerivedStore, Presentation, RenderEnv, RenderSettings, code_digest,
 };
@@ -18,7 +22,7 @@ use gpui_kit::base::text::editor_host::{
 };
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::highlighter::HighlightTheme;
-use gpui_kit::component::input::{Editor as CodeEditor, EditorState, InputEvent};
+use gpui_kit::component::input::{EditorState, InputEvent};
 use gpui_kit::*;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -448,6 +452,8 @@ pub struct Editor {
     typewriter: Typewriter,
     /// Focus Mode state the code-block highlighter reads.
     code_focus: Arc<Mutex<CodeFocus>>,
+    /// Spell checking (`docs/design/settings.md#spell-checking-dictionaries`).
+    spelling: spelling::Spelling,
 }
 
 /// What the code-block highlighter dims in Focus Mode: every code block
@@ -516,6 +522,7 @@ impl Editor {
             focus_mode: false,
             typewriter: Typewriter::default(),
             code_focus: Arc::default(),
+            spelling: spelling::Spelling::default(),
         }
     }
 
@@ -550,6 +557,7 @@ impl Editor {
         self.style = style;
         self.cache = None;
         self.base_rcx = None;
+        self.sync_source_spelling(cx);
         cx.notify();
     }
 
@@ -781,7 +789,9 @@ impl Editor {
             return;
         }
         self.end_composition(cx);
-        if !self.doc.undo().is_empty() {
+        let events = self.doc.undo();
+        if !events.is_empty() {
+            self.spelling_committed(&events, cx);
             self.edited(cx);
         }
     }
@@ -794,7 +804,9 @@ impl Editor {
             return;
         }
         self.end_composition(cx);
-        if !self.doc.redo().is_empty() {
+        let events = self.doc.redo();
+        if !events.is_empty() {
+            self.spelling_committed(&events, cx);
             self.edited(cx);
         }
     }
@@ -853,6 +865,7 @@ impl Editor {
             });
         }
         self.cache = None;
+        self.spelling_reset(cx);
         self.edited(cx);
     }
 
@@ -966,7 +979,10 @@ impl Editor {
 
     fn after(&mut self, outcome: &Outcome, cx: &mut Context<'_, Self>) {
         match outcome {
-            Outcome::Committed(_) => self.edited(cx),
+            Outcome::Committed(ev) => {
+                self.spelling_committed(std::slice::from_ref(ev), cx);
+                self.edited(cx);
+            }
             Outcome::SelectionChanged => self.selection_changed(cx),
             Outcome::Hint(key) => cx.emit(EditorEvent::Hint(key)),
             Outcome::Noop | Outcome::ReadOnly => {}
@@ -1507,8 +1523,9 @@ impl Editor {
             }
         });
         state.read(cx).focus_handle(cx).focus(window, cx);
-        self.source = Some((state, sub));
+        self.source = Some((state.clone(), sub));
         self.mode = Mode::Source;
+        self.source_spelling_opened(&state, cx);
     }
 
     /// Mirrors Source Code Mode typing into the document (origin "markup
@@ -1534,7 +1551,8 @@ impl Editor {
             replaces_document: false,
         };
         let now = self.now_ms();
-        if self.doc.apply(req, now).is_ok() {
+        if let Ok(ev) = self.doc.apply(req, now) {
+            self.spelling_committed(&[ev], cx);
             cx.emit(EditorEvent::Edited);
         }
     }
@@ -1597,7 +1615,7 @@ impl Editor {
                 }
                 .px(self.style.padding_x)
                 .py(self.style.padding_y)
-                .child(CodeEditor::new(state).h_full()),
+                .child(self.source_editor(state)),
             )
             .into_any_element()
     }
@@ -1768,6 +1786,8 @@ impl Render for Editor {
             decorations,
             caret,
             caret_color: self.style.caret,
+            misspelled: self.spelling_ranges(&model),
+            misspelled_color: self.style.error,
             geometry: self.geometry.clone(),
             block_bounds: self.block_bounds.clone(),
             focus: self.focus.clone(),
@@ -1785,6 +1805,7 @@ impl Render for Editor {
             .track_scroll(&self.scroll)
             .cursor_text()
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
+            .on_mouse_down(MouseButton::Right, cx.listener(Self::on_right_mouse_down))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_scroll(cx.listener(|e, _: &ScrollEvent, _, _| {
@@ -1867,6 +1888,9 @@ struct EditorElement {
     decorations: HashMap<u64, Vec<(Range<usize>, Hsla)>>,
     caret: Option<(u64, usize)>,
     caret_color: Hsla,
+    /// Misspelled display ranges per leaf.
+    misspelled: Rc<Vec<(u64, Range<usize>)>>,
+    misspelled_color: Hsla,
     geometry: Geometry,
     block_bounds: BlockBounds,
     focus: FocusHandle,
@@ -1959,6 +1983,12 @@ impl Element for EditorElement {
         cx: &mut App,
     ) {
         child.paint(window, cx);
+        spelling::paint_underlines(
+            &self.misspelled,
+            &self.geometry,
+            self.misspelled_color,
+            window,
+        );
         window.handle_input(
             &self.focus,
             ElementInputHandler::new(bounds, self.editor.clone()),
