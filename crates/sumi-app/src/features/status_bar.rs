@@ -1,8 +1,9 @@
 //! Status bar (`docs/design/interface.md#status-bar`): Source Code Mode
-//! toggle on the left, word count on the right. In Source Code Mode the word
-//! count is hidden and the toggle carries a text label as the exit entry.
+//! toggle on the left, spelling and word count on the right. In Source Code Mode the word
+//! count and spelling are hidden and the toggle carries a text label as the exit entry.
 
 use crate::commands::Run;
+use crate::features::spelling::window::{STATUS_GROUP, WindowSpelling};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::{Sizable as _, h_flex};
 use gpui_kit::*;
@@ -13,17 +14,25 @@ use sumi_editor::{Editor, EditorEvent, Mode};
 pub struct StatusBar {
     editor: Entity<Editor>,
     words: usize,
+    spelling: Entity<WindowSpelling>,
     _subscription: Subscription,
+    _spelling: Subscription,
 }
 
 impl StatusBar {
     /// Creates the status bar for an editor.
-    pub fn new(editor: Entity<Editor>, cx: &mut Context<'_, Self>) -> Self {
+    pub fn new(
+        editor: Entity<Editor>,
+        spelling: Entity<WindowSpelling>,
+        cx: &mut Context<'_, Self>,
+    ) -> Self {
         let subscription = Self::subscribe(&editor, cx);
         let words = Self::count(&editor, cx);
         Self {
             editor,
             words,
+            _spelling: cx.observe(&spelling, |_, _, cx| cx.notify()),
+            spelling,
             _subscription: subscription,
         }
     }
@@ -67,6 +76,7 @@ impl Render for StatusBar {
             });
         let mut bar = h_flex()
             .id("status-bar")
+            .group(STATUS_GROUP)
             .w_full()
             .h(crate::theme::ui_px(26.))
             .px_2()
@@ -75,9 +85,14 @@ impl Render for StatusBar {
             .child(toggle);
         if !source {
             bar = bar.child(
-                div()
-                    .id("status-word-count")
-                    .child(t!("status.words", count = self.words).to_string()),
+                h_flex()
+                    .gap_2()
+                    .children(self.spelling.read(cx).status_button(cx))
+                    .child(
+                        div()
+                            .id("status-word-count")
+                            .child(t!("status.words", count = self.words).to_string()),
+                    ),
             );
         }
         bar

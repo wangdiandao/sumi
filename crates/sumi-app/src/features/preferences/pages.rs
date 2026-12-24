@@ -418,7 +418,11 @@ pub(crate) fn build_pages(
     let mut spell = localized("editor.spell_check", &["auto", "disabled"]);
     spell.extend(dictionaries.iter().cloned());
     if !spell.iter().any(|(v, _)| *v == p.editor.spell_check) {
-        spell.push((p.editor.spell_check.clone(), p.editor.spell_check.clone()));
+        let name = sumi_spell::LanguageTag::parse(&p.editor.spell_check).map_or_else(
+            || p.editor.spell_check.clone(),
+            |tag| crate::features::spelling::language_name(&tag),
+        );
+        spell.push((p.editor.spell_check.clone(), name));
     }
     let custom_globs = p.file.file_tree_mode == FileFilterMode::Custom
         || p.file.file_library_mode == FileFilterMode::Custom;
@@ -640,12 +644,15 @@ pub(crate) fn build_pages(
                 ),
                 group(
                     "editor.spelling",
-                    vec![str_choice(
-                        "editor.spell_check",
-                        spell,
-                        |p| p.editor.spell_check.clone(),
-                        |p, v| p.editor.spell_check = v,
-                    )],
+                    vec![
+                        str_choice(
+                            "editor.spell_check",
+                            spell,
+                            |p| p.editor.spell_check.clone(),
+                            |p, v| p.editor.spell_check = v,
+                        )
+                        .description(t!("prefs.editor.spell_check.hint").to_string()),
+                    ],
                 ),
                 group(
                     "editor.typewriter",

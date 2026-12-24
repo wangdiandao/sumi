@@ -36,6 +36,7 @@ Every task MUST have an owner, a trigger event, a guard, a re-entrancy policy, a
 | Rich-text caret | Controlled by the system accessible caret policy | Respects the system "stop blinking" setting | Does not force the same frequency on its own |
 | Math editing preview | 100 ms | Trailing + revision check | Preview of the current formula |
 | Diagram editing preview | 200 ms | Trailing + revision check | SVG / equivalent vector result |
+| Spell check | 200 ms after an edit; first check with the initial auxiliary refresh | Trailing + revision check; a new edit cancels the running check | Underlines of misspelled words |
 | Diagram theme/zoom update | 500 ms | Merges the latest configuration | Does not modify the code |
 | HTML preview | 100 ms | Trailing; forced commit on exit | Safe preview |
 | iframe height | Next available frame | Merged per frame | Changes block height and keeps the scroll anchor |

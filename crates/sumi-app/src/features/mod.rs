@@ -10,6 +10,7 @@ pub mod preferences;
 pub mod quick_open;
 pub mod safety;
 pub mod sidebar;
+pub mod spelling;
 pub mod status_bar;
 pub mod welcome;
 pub mod workspace;

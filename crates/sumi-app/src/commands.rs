@@ -67,6 +67,7 @@ const EDIT: &[&str] = &[
     ">menu.selection:edit.select_block,edit.select_line,edit.select_style,edit.select_word",
     ">menu.delete_range:edit.delete_block,edit.delete_line,edit.delete_style,edit.delete_word",
     "-",
+    "edit.spell_check",
     ">menu.find_replace:edit.find,edit.find_next,edit.find_previous,edit.replace",
 ];
 const PARAGRAPH: &[&str] = &[

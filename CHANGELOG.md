@@ -32,6 +32,7 @@ See [versioning and releases](docs/release.md) for the version policy, the versi
 - Welcome page on the first launch to choose the interface language; Help > Welcome reopens it.
 - Update checks against the project's GitHub Releases: automatic shortly after launch and daily (on by default, optionally including pre-releases), and Help > Check for Updates. The update window shows the release notes with Download, Skip This Version and Remind Me Later; on Windows the installer is downloaded, its SHA-256 verified, installed silently and Sumi restarts.
 - Help menu: bundled Quick Start, Markdown Reference, Install and Use Pandoc, Custom Themes, Use Images, Data Recovery and Version Control, Credits and Change Log documents; Project Website, Source Repository, Feedback and About.
+- Spell checking in Live Preview and Source Code Mode: misspelled words in body text are underlined, and the context menu offers suggestions, Learn, Ignore and Unlearn Spelling. The language is detected automatically or chosen in the panel opened by Edit > Spell Check or the status bar; US and UK English are built in, other dictionaries are downloaded and verified when selected.
 
 ### Platform & Packaging
 
