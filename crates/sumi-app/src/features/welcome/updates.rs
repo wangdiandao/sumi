@@ -517,6 +517,7 @@ impl Render for UpdateWindow {
 }
 
 /// Quotes `text` as a PowerShell single-quoted string.
+#[cfg(any(windows, test))]
 fn ps_quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', "''"))
 }
@@ -524,6 +525,7 @@ fn ps_quote(text: &str) -> String {
 /// The script that waits for Sumi (`pid`) to exit, runs the installer
 /// silently and starts Sumi again (also when installing failed, so the
 /// user is never left without the application).
+#[cfg(any(windows, test))]
 #[must_use]
 pub fn install_script(pid: u32, installer: &Path, relaunch: &Path) -> String {
     format!(
@@ -538,6 +540,7 @@ pub fn install_script(pid: u32, installer: &Path, relaunch: &Path) -> String {
 
 /// Base64 of the UTF-16LE encoding of `script` (PowerShell
 /// `-EncodedCommand`), which avoids any command-line quoting.
+#[cfg(any(windows, test))]
 #[must_use]
 pub fn encode_command(script: &str) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
