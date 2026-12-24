@@ -18,6 +18,11 @@ pub struct Run(pub &'static str);
 #[action(namespace = sumi, no_json)]
 pub struct OpenRecent(pub PathBuf);
 
+/// Exports with the export profile of this ID (File → Export).
+#[derive(Clone, PartialEq, Eq, Debug, Action)]
+#[action(namespace = sumi, no_json)]
+pub struct ExportWith(pub SharedString);
+
 /// Switches the theme.
 #[derive(Clone, PartialEq, Eq, Debug, Action)]
 #[action(namespace = sumi, no_json)]
@@ -39,10 +44,17 @@ const FILE: &[&str] = &[
     "-",
     "file.properties",
     "-",
+    "file.import",
+    "|export",
+    "file.print",
+    "-",
     "file.preferences",
     "-",
     "file.close",
 ];
+
+/// Fixed entries at the bottom of File → Export, after the profiles.
+const EXPORT_TAIL: &[&str] = &["file.export_last", "file.export_last_overwrite"];
 const EDIT: &[&str] = &[
     "edit.undo",
     "edit.redo",
@@ -199,6 +211,7 @@ fn implemented() -> impl Iterator<Item = &'static str> {
             list
         })
         .filter(|e| !e.starts_with('-') && !e.starts_with('|'))
+        .chain(EXPORT_TAIL.iter().copied())
         .chain(["edit.redo_alt"])
 }
 
@@ -269,11 +282,38 @@ fn plain(label: &str) -> String {
     label.replace('&', "")
 }
 
-fn items(spec: &[&str], recent: &[PathBuf], session: SessionState) -> Vec<MenuItem> {
+/// File → Export: one entry per export profile, then the fixed entries
+/// (`docs/design/settings.md#menu-structure`).
+fn export_menu(profiles: &[(String, String)], session: SessionState) -> MenuItem {
+    let mut sub: Vec<MenuItem> = profiles
+        .iter()
+        .map(|(id, name)| MenuItem::action(name.clone(), ExportWith(id.clone().into())))
+        .collect();
+    sub.push(MenuItem::separator());
+    sub.extend(
+        EXPORT_TAIL
+            .iter()
+            .filter_map(|id| action_for(id).map(|a| command_item(id, a, session))),
+    );
+    MenuItem::submenu(Menu {
+        name: plain(&t!("menu.export")).into(),
+        items: sub,
+        disabled: false,
+    })
+}
+
+fn items(
+    spec: &[&str],
+    recent: &[PathBuf],
+    export: &[(String, String)],
+    session: SessionState,
+) -> Vec<MenuItem> {
     let mut out = Vec::new();
     for e in spec {
         if *e == "-" {
             out.push(MenuItem::separator());
+        } else if *e == "|export" {
+            out.push(export_menu(export, session));
         } else if *e == "|recent" {
             let mut sub: Vec<MenuItem> = recent
                 .iter()
@@ -311,17 +351,19 @@ fn items(spec: &[&str], recent: &[PathBuf], session: SessionState) -> Vec<MenuIt
     out
 }
 
-/// The application menu tree; `session` is the state of the active window
-/// (View menu check marks, commands disabled by Read-Only Mode).
+/// The application menu tree; `export` lists the export profiles as
+/// `(id, display name)`, `session` is the state of the active window (View
+/// menu check marks, commands disabled by Read-Only Mode).
 pub fn menus(
     recent: &[PathBuf],
     themes: &[(String, String)],
     current_theme: &str,
+    export: &[(String, String)],
     session: SessionState,
 ) -> Vec<Menu> {
     let menu = |key: &str, spec: &[&str]| Menu {
         name: plain(&t!(key)).into(),
-        items: items(spec, recent, session),
+        items: items(spec, recent, export, session),
         disabled: false,
     };
     let theme_items = themes
@@ -386,17 +428,17 @@ mod tests {
                 _ => None,
             })
         };
-        let view = items(VIEW, &[], session);
+        let view = items(VIEW, &[], &[], session);
         assert_eq!(find(&view, "view.read_only"), Some((true, false)));
         assert_eq!(find(&view, "view.focus_mode"), Some((true, false)));
         assert_eq!(find(&view, "view.typewriter_mode"), Some((false, false)));
         assert_eq!(find(&view, "view.zoom_in"), Some((false, false)));
-        let format = items(FORMAT, &[], session);
+        let format = items(FORMAT, &[], &[], session);
         assert_eq!(find(&format, "format.bold"), Some((false, true)));
-        let edit = items(EDIT, &[], session);
+        let edit = items(EDIT, &[], &[], session);
         assert_eq!(find(&edit, "edit.copy"), Some((false, false)), "copy stays");
         assert_eq!(find(&edit, "edit.paste"), Some((false, true)));
-        let unlocked = items(FORMAT, &[], SessionState::default());
+        let unlocked = items(FORMAT, &[], &[], SessionState::default());
         assert_eq!(find(&unlocked, "format.bold"), Some((false, false)));
     }
 

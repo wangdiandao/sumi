@@ -407,7 +407,7 @@ fn report_open_failure(path: &Path, detail: &str, prefer: Option<AnyWindowHandle
 
 /// Rebuilds the menus of all windows (recent files, themes).
 pub fn refresh_menus(cx: &mut App) {
-    let (recent, themes, current) = cx.update_global::<AppState, _>(|s, _| {
+    let (recent, themes, current, export) = cx.update_global::<AppState, _>(|s, _| {
         let themes: Vec<(String, String)> = s
             .themes
             .list()
@@ -420,7 +420,8 @@ pub fn refresh_menus(cx: &mut App) {
                 (info.id.clone(), name)
             })
             .collect();
-        (s.recent_files(), themes, s.theme_id.clone())
+        let export = crate::features::export::menu_profiles(&s.prefs);
+        (s.recent_files(), themes, s.theme_id.clone(), export)
     });
     // Check marks and read-only states follow the active window.
     let active = cx.active_window();
@@ -431,9 +432,11 @@ pub fn refresh_menus(cx: &mut App) {
         .and_then(|(_, v)| v.upgrade())
         .map(|v| v.read(cx).session_state(cx))
         .unwrap_or_default();
-    let menus = commands::menus(&recent, &themes, &current, session);
+    let menus = commands::menus(&recent, &themes, &current, &export, session);
     GlobalState::global_mut(cx).set_app_menus(menus.into_iter().map(Menu::owned).collect());
-    cx.set_menus(commands::menus(&recent, &themes, &current, session));
+    cx.set_menus(commands::menus(
+        &recent, &themes, &current, &export, session,
+    ));
     let windows = AppState::get(cx).windows.clone();
     for (_, view) in windows {
         if let Some(view) = view.upgrade() {
