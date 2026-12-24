@@ -27,10 +27,7 @@ impl ClosedFiles {
                 return Some(path);
             }
         }
-        recent
-            .into_iter()
-            .find(|p| !skip(p))
-            .map(Path::to_path_buf)
+        recent.into_iter().find(|p| !skip(p)).map(Path::to_path_buf)
     }
 }
 

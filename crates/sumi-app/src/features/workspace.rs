@@ -12,7 +12,8 @@ use std::rc::Rc;
 use std::time::Duration;
 use sumi_workspace::{
     ChangeProcessor, DEFAULT_MAX_FETCH_COUNT_ON_FILE_LIST, EntryFilter, EntryKind, FileList,
-    FileOpError, FileOps, FileTree, FilterView, ScanBudget, TreeRow, WorkspaceWatcher,
+    FileOpError, FileOperation, FileOps, FileTree, FilterView, ScanBudget, TreeRow,
+    WorkspaceWatcher,
 };
 
 /// The workspace changed (rows, root).
@@ -64,7 +65,7 @@ impl Workspace {
             scan: None,
             watch: None,
             ops: FileOps::new(),
-            watching: true,
+            watching: !cfg!(test),
         }
     }
 
@@ -311,8 +312,10 @@ impl Workspace {
         dir: &Path,
         cx: &mut Context<'_, Self>,
     ) -> Result<PathBuf, FileOpError> {
+        let ext =
+            sumi_workspace::normalize_extension(&AppState::get(cx).prefs.file.default_extension);
         let untitled = rust_i18n::t!("app.untitled").to_string();
-        let path = self.ops.create_untitled_file(dir, &untitled, "md")?;
+        let path = self.ops.create_untitled_file(dir, &untitled, &ext)?;
         if let Some(tree) = &mut self.tree {
             tree.set_expanded(dir, true);
         }
@@ -369,6 +372,38 @@ impl Workspace {
     /// Delete: moves to the system recycle bin.
     pub fn trash(&mut self, path: &Path, cx: &mut Context<'_, Self>) -> Result<(), FileOpError> {
         self.ops.move_to_trash(path)?;
+        self.dropped(path, cx);
+        Ok(())
+    }
+
+    /// Delete Permanently, after its own confirmation; cannot be undone.
+    pub fn delete_permanently(
+        &mut self,
+        path: &Path,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<(), FileOpError> {
+        self.ops.delete_permanently(path)?;
+        self.dropped(path, cx);
+        Ok(())
+    }
+
+    /// Move To…: moves entries into `dir`; returns the `(from, to)` pairs.
+    pub fn move_to(
+        &mut self,
+        sources: &[PathBuf],
+        dir: &Path,
+        cx: &mut Context<'_, Self>,
+    ) -> Result<Vec<(PathBuf, PathBuf)>, FileOpError> {
+        let moves = self.ops.move_to(sources, dir)?;
+        for (from, to) in &moves {
+            self.dropped(from, cx);
+            self.after_op(to, cx);
+        }
+        Ok(moves)
+    }
+
+    /// `path` is gone from the disk.
+    fn dropped(&mut self, path: &Path, cx: &mut Context<'_, Self>) {
         if let Some(tree) = &mut self.tree {
             tree.remove(path);
         }
@@ -376,7 +411,6 @@ impl Workspace {
             list.remove(path);
         }
         self.refresh_rows(cx);
-        Ok(())
     }
 
     /// Whether "Undo Last File Operation" has something to undo.
@@ -384,9 +418,9 @@ impl Workspace {
         self.ops.can_undo()
     }
 
-    /// Undo Last File Operation.
-    pub fn undo(&mut self, cx: &mut Context<'_, Self>) -> Result<(), FileOpError> {
-        self.ops.undo()?;
+    /// Undo Last File Operation; returns the operation that was undone.
+    pub fn undo(&mut self, cx: &mut Context<'_, Self>) -> Result<FileOperation, FileOpError> {
+        let undone = self.ops.undo()?;
         if let Some(root) = self.root().map(Path::to_path_buf)
             && let Some(tree) = &mut self.tree
         {
@@ -408,7 +442,7 @@ impl Workspace {
             }
         }
         self.refresh_rows(cx);
-        Ok(())
+        Ok(undone)
     }
 
     /// Expand All / Collapse All.

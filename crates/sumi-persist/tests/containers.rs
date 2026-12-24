@@ -446,10 +446,6 @@ fn relocated_bundle_saves_inside_the_new_folder() {
     assert!(!from.exists());
     let body = s.text_source().unwrap().to_path_buf();
     assert!(body.starts_with(&to));
-    assert!(
-        fs::read_to_string(body)
-            .unwrap()
-            .contains("After the move")
-    );
+    assert!(fs::read_to_string(body).unwrap().contains("After the move"));
     assert_eq!(s.document().path(), Some(&to));
 }

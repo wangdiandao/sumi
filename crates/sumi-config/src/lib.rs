@@ -50,6 +50,11 @@ pub struct SessionState {
     pub status_bar: bool,
     /// The word-count popover is open.
     pub word_count: bool,
+    /// The editor toolbar is shown (Preferences).
+    pub toolbar: bool,
+    /// The interface inspector is available: debugging is enabled in a
+    /// build that has it.
+    pub inspector: bool,
 }
 
 /// Effective settings for one document window.

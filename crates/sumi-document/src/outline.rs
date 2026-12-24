@@ -172,10 +172,7 @@ pub struct OutlineRow {
 /// The visible rows of the collapsible outline: the children of a heading
 /// for which `collapsed` holds are left out.
 #[must_use]
-pub fn outline_rows(
-    nodes: &[OutlineNode],
-    collapsed: &dyn Fn(usize) -> bool,
-) -> Vec<OutlineRow> {
+pub fn outline_rows(nodes: &[OutlineNode], collapsed: &dyn Fn(usize) -> bool) -> Vec<OutlineRow> {
     fn push(
         nodes: &[OutlineNode],
         depth: usize,

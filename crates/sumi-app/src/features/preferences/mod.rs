@@ -9,11 +9,13 @@
 //! Unmet dependencies disable a field rather than removing it
 //! (`docs/design/interface.md#field-order-each-preferences-group`).
 
+mod export;
 mod pages;
+mod text_field;
 
 use crate::shell::state::AppState;
 use gpui_kit::component::ActiveTheme as _;
-use gpui_kit::component::setting::{Settings, SettingsState};
+use gpui_kit::component::setting::{SelectIndex, Settings, SettingsState};
 use gpui_kit::*;
 use rust_i18n::t;
 use sumi_config::Preferences;
@@ -21,14 +23,14 @@ use sumi_config::Preferences;
 pub(crate) use pages::{Page, build_pages};
 
 /// The open Preferences window, if any.
-struct OpenPreferences(Option<AnyWindowHandle>);
+struct OpenPreferences(Option<(AnyWindowHandle, WeakEntity<PreferencesWindow>)>);
 
 impl Global for OpenPreferences {}
 
 /// "File → Preferences…": opens the Preferences window, or activates it
 /// when it is already open.
 pub fn open(cx: &mut App) {
-    if let Some(handle) = cx.try_global::<OpenPreferences>().and_then(|g| g.0)
+    if let Some((handle, _)) = cx.try_global::<OpenPreferences>().and_then(|g| g.0.clone())
         && handle
             .update(cx, |_, window, _| window.activate_window())
             .is_ok()
@@ -48,10 +50,22 @@ pub fn open(cx: &mut App) {
         window_min_size: Some(size(px(480.), px(360.))),
         ..Default::default()
     };
-    if let Ok((handle, _)) = gpui_kit::open_window(options, cx, |window, cx| {
+    if let Ok((handle, view)) = gpui_kit::open_window(options, cx, |window, cx| {
         cx.new(|cx| PreferencesWindow::new(window, cx))
     }) {
-        cx.set_global(OpenPreferences(Some(handle)));
+        cx.set_global(OpenPreferences(Some((handle, view.downgrade()))));
+    }
+}
+
+/// "File → Export → Export Settings…": the Preferences window on its Export
+/// page.
+pub fn open_export(cx: &mut App) {
+    open(cx);
+    if let Some((handle, view)) = cx.try_global::<OpenPreferences>().and_then(|g| g.0.clone()) {
+        let _ = handle.update(cx, |_, window, cx| {
+            view.update(cx, |v, cx| v.show_page("export", window, cx))
+                .ok();
+        });
     }
 }
 
@@ -74,10 +88,10 @@ pub fn update(cx: &mut App, change: impl FnOnce(&mut Preferences)) {
     }
 }
 
-/// Applies what takes effect without a restart: the editing settings of
-/// open documents and the status bar. The theme is switched by its own
-/// field; the interface language and window style wait for a restart.
+/// Applies what takes effect without a restart. The interface language and
+/// window style wait for one.
 fn apply_live(before: &Preferences, after: &Preferences, cx: &mut App) {
+    crate::shell::live::apply(before, after, cx);
     if sumi_config::zoom::percent(before.appearance.zoom)
         != sumi_config::zoom::percent(after.appearance.zoom)
     {
@@ -136,6 +150,18 @@ impl PreferencesWindow {
             state,
             dictionaries,
             _observe: observe,
+        }
+    }
+
+    /// Navigates to the page with this key.
+    fn show_page(&mut self, key: &str, window: &Window, cx: &mut Context<'_, Self>) {
+        if let Some(page_ix) = self.pages(window, cx).iter().position(|p| p.key == key) {
+            let index = SelectIndex {
+                page_ix,
+                group_ix: None,
+            };
+            self.state
+                .update(cx, |s, cx| s.set_selected_index(index, cx));
         }
     }
 
@@ -260,6 +286,7 @@ mod tests {
                 "editor",
                 "image",
                 "markdown",
+                "export",
                 "appearance",
                 "general"
             ]
