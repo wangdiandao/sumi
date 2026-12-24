@@ -9,6 +9,7 @@
 //! (`docs/architecture.md#rendering-pipeline`).
 
 mod derived;
+pub mod display;
 mod editor;
 mod html_inline;
 pub mod model;

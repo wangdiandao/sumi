@@ -149,14 +149,14 @@ impl Render for QuickOpen {
         }
         let list = v_flex()
             .id("quick-open-list")
-            .max_h(px(400.))
+            .max_h(crate::theme::ui_px(400.))
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
             .children(rows);
         v_flex()
             .id("quick-open")
             .key_context("QuickOpen")
-            .w(px(560.))
+            .w(crate::theme::ui_px(560.))
             .bg(cx.theme().popover)
             .border_1()
             .border_color(cx.theme().border)

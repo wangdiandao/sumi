@@ -6,8 +6,10 @@
 use crate::derived::{
     DerivedStats, DerivedStore, Presentation, RenderEnv, RenderSettings, code_digest,
 };
+use crate::display::{Typewriter, dim_code, line_range};
 use crate::model::{Composition, Derived, LeafKind, ModelOptions, VBlock, ViewModel};
 use crate::preview::{BlockBounds, EditorLabels, PreviewTheme, decode_image};
+use crate::projection::InlineObject;
 use crate::render::{DerivedCx, MarkColors, Rendered, render_model_with};
 use crate::search::{SearchCorpus, SearchScope};
 use gpui_kit::base::text::TextViewStyle;
@@ -22,7 +24,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use sumi_document::{
     Command, Document, EditRequest, Origin, Outcome, Selection, TextEdit, execute, minimal_diff,
@@ -193,6 +195,8 @@ pub struct EditorStyle {
     pub selection: Hsla,
     /// Dimmed markup color.
     pub muted: Hsla,
+    /// Focus Mode dimmed text (theme token `focus.blurText`).
+    pub blur_text: Hsla,
     /// Highlight background.
     pub highlight: Hsla,
     /// Background of document find matches.
@@ -227,6 +231,8 @@ impl EditorStyle {
             caret: text.foreground(),
             selection: text.selection(),
             muted: text.muted_foreground(),
+            // Light gray when the theme leaves `focus.blurText` unset.
+            blur_text: hsla(0., 0., 0.784, 1.),
             highlight: hsla(0.14, 0.95, 0.55, 0.35),
             find_match: hsla(0.08, 0.95, 0.55, 0.35),
             error: ui.danger,
@@ -257,6 +263,8 @@ struct CacheKey {
     composition: Option<Composition>,
     /// Derived results committed so far (async renders).
     generation: u64,
+    /// Focus Mode (code blocks re-highlight with dimming).
+    focus_mode: bool,
 }
 
 /// Kind of a derived block in [`Editor::derived_view`].
@@ -434,6 +442,20 @@ pub struct Editor {
     clock_origin: Instant,
     /// Pending scheduler wake-up.
     wake: Option<(Duration, Task<()>)>,
+    /// Focus Mode (`docs/design/interface.md#focus-mode`).
+    focus_mode: bool,
+    /// Typewriter Mode (`docs/design/interface.md#typewriter-mode`).
+    typewriter: Typewriter,
+    /// Focus Mode state the code-block highlighter reads.
+    code_focus: Arc<Mutex<CodeFocus>>,
+}
+
+/// What the code-block highlighter dims in Focus Mode: every code block
+/// except the caret line of the focused one (identified by its text).
+#[derive(Debug, Clone, Default)]
+struct CodeFocus {
+    blur: Option<Hsla>,
+    keep: Option<(String, Range<usize>)>,
 }
 
 impl std::fmt::Debug for Editor {
@@ -491,6 +513,9 @@ impl Editor {
             executor,
             clock_origin,
             wake: None,
+            focus_mode: false,
+            typewriter: Typewriter::default(),
+            code_focus: Arc::default(),
         }
     }
 
@@ -536,6 +561,73 @@ impl Editor {
             self.cache = None;
             cx.notify();
         }
+    }
+
+    /// Whether the document is locked by Read-Only Mode.
+    #[must_use]
+    pub fn is_read_only(&self) -> bool {
+        self.doc.is_read_only()
+    }
+
+    /// Read-Only Mode (`docs/design/interface.md#read-only-mode`): the
+    /// document rejects every user edit (text, task checkboxes, tables,
+    /// images); navigation, find, selection, copy and export stay available.
+    /// Markup does not expand while locked
+    /// (`docs/design/editing.md#markup-expansion-conditions`).
+    pub fn set_read_only(&mut self, on: bool, cx: &mut Context<'_, Self>) {
+        if on == self.doc.is_read_only() {
+            return;
+        }
+        if on {
+            self.end_composition(cx);
+        }
+        self.doc.set_read_only(on);
+        let sel = self.doc.selection();
+        self.expansion = (!on).then(|| (sel.start(), sel.end()));
+        self.expansion_task = None;
+        if let Some((state, _)) = &self.source {
+            state.update(cx, |s, cx| s.set_readonly(on, cx));
+        }
+        self.cache = None;
+        cx.notify();
+    }
+
+    /// Whether Focus Mode is on.
+    #[must_use]
+    pub fn focus_mode(&self) -> bool {
+        self.focus_mode
+    }
+
+    /// Focus Mode (`docs/design/interface.md#focus-mode`): only the focused
+    /// block keeps its color. Presentation only: the document, find results
+    /// and export are unaffected.
+    pub fn set_focus_mode(&mut self, on: bool, cx: &mut Context<'_, Self>) {
+        if on != self.focus_mode {
+            self.focus_mode = on;
+            self.cache = None;
+            cx.notify();
+        }
+    }
+
+    /// Whether Typewriter Mode is on.
+    #[must_use]
+    pub fn typewriter_mode(&self) -> bool {
+        self.typewriter.enabled
+    }
+
+    /// Typewriter Mode (`docs/design/interface.md#typewriter-mode`);
+    /// `keep_center` is the "always keep the insertion point in the middle"
+    /// preference.
+    pub fn set_typewriter_mode(&mut self, on: bool, keep_center: bool, cx: &mut Context<'_, Self>) {
+        self.typewriter.set_enabled(on, keep_center);
+        self.autoscroll = on;
+        cx.notify();
+    }
+
+    /// Whether Typewriter Mode centering is paused by a user scroll (tests).
+    #[must_use]
+    pub fn typewriter_paused(&self) -> bool {
+        self.typewriter.paused()
     }
 
     /// Counters of the derived-rendering tasks (diagnostics and tests).
@@ -889,6 +981,7 @@ impl Editor {
         self.goal_x = None;
         self.autoscroll = true;
         self.caret_visible = true;
+        self.typewriter.content_input();
         cx.emit(EditorEvent::Edited);
         cx.notify();
     }
@@ -954,6 +1047,7 @@ impl Editor {
             caret,
             composition: self.composition.clone(),
             generation: self.derived.generation(),
+            focus_mode: self.focus_mode,
         };
         if let Some((k, m, r)) = &self.cache
             && *k == key
@@ -1051,12 +1145,25 @@ impl Editor {
         let styles = self.derived.code_styles();
         let syntax = self.style.syntax.clone();
         let remote = self.derived.remote_images();
+        let focus = self.code_focus.clone();
         let rcx = RenderContext::new(self.style.text.clone())
             .with_body_font_size(self.style.font_size)
             .on_link_click(|_, _, _, _| {})
             .with_code_block_highlighter(move |block: &CodeBlock| {
                 let lang = block.lang();
-                code_styles(&styles, &syntax, lang.as_deref(), &block.code())
+                let code = block.code();
+                let out = code_styles(&styles, &syntax, lang.as_deref(), &code);
+                let focus = focus.lock().map(|f| f.clone()).unwrap_or_default();
+                match focus.blur {
+                    Some(blur) => {
+                        let keep = focus
+                            .keep
+                            .filter(|(text, _)| text.as_str() == code.as_ref())
+                            .map(|(_, line)| line);
+                        dim_code(out, code.len(), keep, blur)
+                    }
+                    None => out,
+                }
             })
             .with_image_source(move |uri| decode_image(uri.as_ref(), &remote))
             .with_markdown_extensions(Arc::new(crate::preview::extensions()));
@@ -1391,6 +1498,9 @@ impl Editor {
             s.set_selected_range(caret..caret, cx);
             s
         });
+        if self.doc.is_read_only() {
+            state.update(cx, |s, cx| s.set_readonly(true, cx));
+        }
         let sub = cx.subscribe_in(&state, window, |this, _, ev: &InputEvent, _, cx| {
             if matches!(ev, InputEvent::Change) {
                 this.sync_from_source(cx);
@@ -1448,6 +1558,29 @@ impl Editor {
         self.focus.focus(window, cx);
     }
 
+    /// Tells the code-block highlighter what Focus Mode dims: all code
+    /// except the caret line of the focused code block.
+    fn update_code_focus(&self, model: &ViewModel, focus_leaf: Option<u64>, caret: usize) {
+        let next = if self.focus_mode {
+            let keep = focus_leaf
+                .and_then(|k| model.leaves.get(&k))
+                .filter(|leaf| matches!(leaf.kind, LeafKind::Code { .. }))
+                .map(|leaf| {
+                    let p = &leaf.projection;
+                    (p.text.clone(), line_range(&p.text, p.to_display(caret)))
+                });
+            CodeFocus {
+                blur: Some(self.style.blur_text),
+                keep,
+            }
+        } else {
+            CodeFocus::default()
+        };
+        if let Ok(mut f) = self.code_focus.lock() {
+            *f = next;
+        }
+    }
+
     fn render_source(&self, state: &Entity<EditorState>) -> AnyElement {
         div()
             .id("sumi-source")
@@ -1468,6 +1601,50 @@ impl Editor {
             )
             .into_any_element()
     }
+}
+
+/// Opacity of images, SVG and rendered blocks outside the focused block in
+/// Focus Mode.
+const FOCUS_MEDIA_OPACITY: f32 = 0.5;
+
+/// Whether Focus Mode makes the root block `b` semi-transparent: it does
+/// not hold the focused leaf and shows an image or a rendered block.
+fn dims_media(model: &ViewModel, b: &VBlock, focus: Option<u64>) -> bool {
+    fn leaf(model: &ViewModel, key: u64, focus: Option<u64>, media: &mut bool) -> bool {
+        if model.leaves.get(&key).is_some_and(|l| {
+            l.projection
+                .pieces
+                .iter()
+                .any(|p| matches!(p.object, Some(InlineObject::Image { .. })))
+        }) {
+            *media = true;
+        }
+        Some(key) == focus
+    }
+    fn walk(model: &ViewModel, b: &VBlock, focus: Option<u64>, media: &mut bool) -> bool {
+        match b {
+            VBlock::Leaf { key, .. } => leaf(model, *key, focus, media),
+            VBlock::Rendered { key, .. } => {
+                *media = true;
+                Some(*key) == focus
+            }
+            VBlock::Quote(c) | VBlock::Callout(_, c) => c
+                .iter()
+                .fold(false, |f, c| walk(model, c, focus, media) | f),
+            VBlock::List { items, .. } => items
+                .iter()
+                .flat_map(|(_, c)| c)
+                .fold(false, |f, c| walk(model, c, focus, media) | f),
+            VBlock::Table { rows, .. } => rows
+                .iter()
+                .flatten()
+                .fold(false, |f, k| leaf(model, *k, focus, media) | f),
+            VBlock::Rule => false,
+        }
+    }
+    let mut media = false;
+    let focused = walk(model, b, focus, &mut media);
+    media && !focused
 }
 
 /// Next/previous grapheme (or word) boundary in display bytes.
@@ -1498,7 +1675,20 @@ impl Render for Editor {
         }
         let (model, rendered) = self.model();
         self.pump(cx);
-        let rcx = rendered.apply(self.base_render_context());
+        let sel = self.doc.selection();
+        let focus_leaf = self.focus_mode.then(|| model.leaf_at(sel.focus)).flatten();
+        self.update_code_focus(&model, focus_leaf, sel.focus);
+        let mut rcx = rendered.apply(self.base_render_context());
+        if self.focus_mode {
+            // Every text leaf but the focused one takes the dimmed color;
+            // code blocks are dimmed by the highlighter (current line kept).
+            for (key, leaf) in &model.leaves {
+                if Some(*key) != focus_leaf && !matches!(leaf.kind, LeafKind::Code { .. }) {
+                    rcx = rcx
+                        .with_foreground_ranges(*key, vec![(0..usize::MAX, self.style.blur_text)]);
+                }
+            }
+        }
         let refs: Vec<&BlockNode> = rendered.blocks.iter().collect();
         let children: Vec<AnyElement> = refs
             .iter()
@@ -1519,6 +1709,15 @@ impl Render for Editor {
                         .unwrap_or(false),
                     _ => false,
                 };
+                // Focus Mode: images, SVG and rendered blocks outside the
+                // focused block become semi-transparent.
+                let element = match model.blocks.get(ix) {
+                    Some(b) if self.focus_mode && dims_media(&model, b, focus_leaf) => div()
+                        .opacity(FOCUS_MEDIA_OPACITY)
+                        .child(element)
+                        .into_any_element(),
+                    _ => element,
+                };
                 if short_rule {
                     // A short centered rule under the heading (theme token).
                     div()
@@ -1537,7 +1736,6 @@ impl Render for Editor {
             })
             .collect();
 
-        let sel = self.doc.selection();
         let mut decorations: HashMap<u64, Vec<(Range<usize>, Hsla)>> = HashMap::new();
         for (key, range) in model.selection_ranges(sel.start()..sel.end()) {
             decorations
@@ -1575,6 +1773,7 @@ impl Render for Editor {
             focus: self.focus.clone(),
             autoscroll: std::mem::take(&mut self.autoscroll),
             scroll: self.scroll.clone(),
+            typewriter: self.typewriter,
         };
 
         let root = div()
@@ -1588,6 +1787,9 @@ impl Render for Editor {
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
+            .on_scroll(cx.listener(|e, _: &ScrollEvent, _, _| {
+                e.typewriter.user_scrolled();
+            }))
             .on_action(cx.listener(Self::copy))
             .on_action(cx.listener(Self::cut))
             .on_action(cx.listener(Self::paste));
@@ -1624,10 +1826,24 @@ impl Render for Editor {
             Redo => |e, w, c| e.redo(w, c),
         );
 
+        // Typewriter Mode: scrollable padding so the first and last lines
+        // can reach the middle of the viewport.
+        let extra = if self.typewriter.enabled {
+            let view = self.scroll.bounds().size.height;
+            let view = if view > px(0.) {
+                view
+            } else {
+                window.viewport_size().height
+            };
+            view / 2.
+        } else {
+            px(0.)
+        };
         let mut body = div()
             .w_full()
             .px(self.style.padding_x)
-            .py(self.style.padding_y);
+            .pt(self.style.padding_y + extra)
+            .pb(self.style.padding_y + extra);
         if let Some(w) = self.style.max_width {
             body = body.max_w(w + self.style.padding_x * 2.);
         }
@@ -1656,6 +1872,7 @@ struct EditorElement {
     focus: FocusHandle,
     autoscroll: bool,
     scroll: ScrollHandle,
+    typewriter: Typewriter,
 }
 
 impl Element for EditorElement {
@@ -1716,15 +1933,14 @@ impl Element for EditorElement {
             && let Some(c) = caret_line
         {
             let view = self.scroll.bounds();
-            let margin = px(SCROLL_MARGIN);
             let mut offset = self.scroll.offset();
-            if c.bottom() > view.bottom() - margin {
-                offset.y -= c.bottom() - (view.bottom() - margin);
-            } else if c.top() < view.top() + margin {
-                offset.y += (view.top() + margin) - c.top();
-            }
-            offset.y = offset.y.min(px(0.));
-            if offset != self.scroll.offset() {
+            if let Some(y) = self.typewriter.scroll_target(
+                (f32::from(c.top()), f32::from(c.bottom())),
+                (f32::from(view.top()), f32::from(view.bottom())),
+                SCROLL_MARGIN,
+                f32::from(offset.y),
+            ) {
+                offset.y = px(y);
                 self.scroll.set_offset(offset);
                 window.refresh();
             }
@@ -1991,7 +2207,7 @@ impl EntityInputHandler for Editor {
     }
 
     fn accepts_text_input(&self, _: &mut Window, _: &mut Context<'_, Self>) -> bool {
-        !self.ending_composition
+        !self.ending_composition && !self.doc.is_read_only()
     }
 
     fn character_index_for_point(

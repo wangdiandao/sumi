@@ -6,7 +6,7 @@
 use gpui_kit::{Action, App, KeyBinding, Menu, MenuItem, SharedString};
 use rust_i18n::t;
 use std::path::PathBuf;
-use sumi_config::{Keymap, platform_accelerator};
+use sumi_config::{Keymap, SessionState, platform_accelerator};
 
 /// Runs the application command with this ID.
 #[derive(Clone, PartialEq, Eq, Debug, Action)]
@@ -113,11 +113,52 @@ const VIEW: &[&str] = &[
     "view.switch_documents",
     "-",
     "view.source_mode",
+    "view.read_only",
+    "view.focus_mode",
+    "view.typewriter_mode",
     "-",
     "view.status_bar",
     "-",
     "view.fullscreen",
+    "-",
+    "view.actual_size",
+    "view.zoom_in",
+    "view.zoom_out",
 ];
+
+/// The check mark of a mode command in the View menu.
+fn checked(id: &str, session: SessionState) -> bool {
+    match id {
+        "view.source_mode" => session.source_mode,
+        "view.read_only" => session.read_only,
+        "view.focus_mode" => session.focus_mode,
+        "view.typewriter_mode" => session.typewriter_mode,
+        _ => false,
+    }
+}
+
+/// Commands that change the text; Read-Only Mode disables them
+/// (`docs/design/settings.md#read-only-unavailable-states`).
+fn mutates(id: &str) -> bool {
+    id.starts_with("paragraph.")
+        || id.starts_with("format.")
+        || id.starts_with("edit.delete_")
+        || matches!(
+            id,
+            "edit.undo" | "edit.redo" | "edit.cut" | "edit.paste" | "edit.replace"
+        )
+}
+
+/// A menu entry for a command with its mode check mark and read-only state.
+fn command_item(id: &str, action: Box<dyn Action>, session: SessionState) -> MenuItem {
+    MenuItem::Action {
+        name: label(id).into(),
+        action,
+        os_action: None,
+        checked: checked(id, session),
+        disabled: session.read_only && mutates(id),
+    }
+}
 
 /// Editor commands that map to `sumi-editor` actions instead of [`Run`].
 fn editor_action(id: &str) -> Option<Box<dyn Action>> {
@@ -228,7 +269,7 @@ fn plain(label: &str) -> String {
     label.replace('&', "")
 }
 
-fn items(spec: &[&str], recent: &[PathBuf]) -> Vec<MenuItem> {
+fn items(spec: &[&str], recent: &[PathBuf], session: SessionState) -> Vec<MenuItem> {
     let mut out = Vec::new();
     for e in spec {
         if *e == "-" {
@@ -256,15 +297,7 @@ fn items(spec: &[&str], recent: &[PathBuf]) -> Vec<MenuItem> {
             };
             let sub = ids
                 .split(',')
-                .filter_map(|id| {
-                    action_for(id).map(|a| MenuItem::Action {
-                        name: label(id).into(),
-                        action: a,
-                        os_action: None,
-                        checked: false,
-                        disabled: false,
-                    })
-                })
+                .filter_map(|id| action_for(id).map(|a| command_item(id, a, session)))
                 .collect();
             out.push(MenuItem::submenu(Menu {
                 name: plain(&t!(name)).into(),
@@ -272,23 +305,23 @@ fn items(spec: &[&str], recent: &[PathBuf]) -> Vec<MenuItem> {
                 disabled: false,
             }));
         } else if let Some(a) = action_for(e) {
-            out.push(MenuItem::Action {
-                name: label(e).into(),
-                action: a,
-                os_action: None,
-                checked: false,
-                disabled: false,
-            });
+            out.push(command_item(e, a, session));
         }
     }
     out
 }
 
-/// The application menu tree.
-pub fn menus(recent: &[PathBuf], themes: &[(String, String)], current_theme: &str) -> Vec<Menu> {
+/// The application menu tree; `session` is the state of the active window
+/// (View menu check marks, commands disabled by Read-Only Mode).
+pub fn menus(
+    recent: &[PathBuf],
+    themes: &[(String, String)],
+    current_theme: &str,
+    session: SessionState,
+) -> Vec<Menu> {
     let menu = |key: &str, spec: &[&str]| Menu {
         name: plain(&t!(key)).into(),
-        items: items(spec, recent),
+        items: items(spec, recent, session),
         disabled: false,
     };
     let theme_items = themes
@@ -333,6 +366,38 @@ mod tests {
         assert_eq!(keystroke("F3").as_deref(), Some("f3"));
         assert_eq!(keystroke("Alt+Up").as_deref(), Some("alt-up"));
         assert_eq!(keystroke(""), None);
+    }
+
+    #[test]
+    fn view_menu_shows_mode_check_marks_and_read_only_disables_edits() {
+        let session = SessionState {
+            read_only: true,
+            focus_mode: true,
+            ..SessionState::default()
+        };
+        let find = |items: &[MenuItem], want: &str| -> Option<(bool, bool)> {
+            items.iter().find_map(|i| match i {
+                MenuItem::Action {
+                    name,
+                    checked,
+                    disabled,
+                    ..
+                } if name.as_ref() == label(want) => Some((*checked, *disabled)),
+                _ => None,
+            })
+        };
+        let view = items(VIEW, &[], session);
+        assert_eq!(find(&view, "view.read_only"), Some((true, false)));
+        assert_eq!(find(&view, "view.focus_mode"), Some((true, false)));
+        assert_eq!(find(&view, "view.typewriter_mode"), Some((false, false)));
+        assert_eq!(find(&view, "view.zoom_in"), Some((false, false)));
+        let format = items(FORMAT, &[], session);
+        assert_eq!(find(&format, "format.bold"), Some((false, true)));
+        let edit = items(EDIT, &[], session);
+        assert_eq!(find(&edit, "edit.copy"), Some((false, false)), "copy stays");
+        assert_eq!(find(&edit, "edit.paste"), Some((false, true)));
+        let unlocked = items(FORMAT, &[], SessionState::default());
+        assert_eq!(find(&unlocked, "format.bold"), Some((false, false)));
     }
 
     #[test]

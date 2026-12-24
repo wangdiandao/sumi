@@ -461,8 +461,8 @@ impl Sidebar {
                         h_flex()
                             .id(("tree-row", ix))
                             .w_full()
-                            .h(px(26.))
-                            .pl(px(8. + 14. * row.level as f32))
+                            .h(crate::theme::ui_px(26.))
+                            .pl(crate::theme::ui_px(8. + 14. * row.level as f32))
                             .pr_2()
                             .gap_1()
                             .text_sm()
@@ -477,7 +477,7 @@ impl Sidebar {
                             .hover(|s| s.bg(selected_bg))
                             .child(
                                 div()
-                                    .w(px(14.))
+                                    .w(crate::theme::ui_px(14.))
                                     .text_color(muted)
                                     .children(arrow.map(|a| Icon::new(a).xsmall())),
                             )
@@ -544,7 +544,7 @@ impl Sidebar {
                         v_flex()
                             .id(("list-row", ix))
                             .w_full()
-                            .h(px(row_h))
+                            .h(crate::theme::ui_px(row_h))
                             .px_3()
                             .py_2()
                             .gap_0p5()
@@ -564,7 +564,7 @@ impl Sidebar {
                             .child(
                                 div()
                                     .flex_none()
-                                    .h(px(36.))
+                                    .h(crate::theme::ui_px(36.))
                                     .overflow_hidden()
                                     .text_xs()
                                     .text_color(muted)
@@ -621,7 +621,9 @@ impl Sidebar {
                 let at = h.range.start;
                 div()
                     .id(("outline-row", ix))
-                    .pl(px(12. + 14. * f32::from(h.level - min_level)))
+                    .pl(crate::theme::ui_px(
+                        12. + 14. * f32::from(h.level - min_level),
+                    ))
                     .pr_2()
                     .py_1()
                     .text_sm()
@@ -689,10 +691,10 @@ impl Sidebar {
                 )
             });
         h_flex()
-            .h(px(30.))
+            .h(crate::theme::ui_px(30.))
             .px_2()
             .justify_between()
-            .child(div().w(px(48.)))
+            .child(div().w(crate::theme::ui_px(48.)))
             .child(
                 Button::new("sidebar-folder")
                     .ghost()

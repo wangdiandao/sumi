@@ -92,7 +92,7 @@ pub fn run() -> ExitCode {
                 state.persistence =
                     std::sync::Arc::new(sumi_persist::Persistence::new().with_containers(support));
             }
-            crate::theme::apply_ui(&state.theme, None, cx);
+            crate::theme::apply_ui(&state.theme, state.prefs.appearance.zoom, None, cx);
             cx.bind_keys(sumi_editor::bindings());
             let bindings = commands::bindings(&state.keymap, cx);
             cx.bind_keys(bindings);
@@ -422,9 +422,18 @@ pub fn refresh_menus(cx: &mut App) {
             .collect();
         (s.recent_files(), themes, s.theme_id.clone())
     });
-    let menus = commands::menus(&recent, &themes, &current);
+    // Check marks and read-only states follow the active window.
+    let active = cx.active_window();
+    let session = AppState::get(cx)
+        .windows
+        .iter()
+        .find(|(h, _)| Some(*h) == active)
+        .and_then(|(_, v)| v.upgrade())
+        .map(|v| v.read(cx).session_state(cx))
+        .unwrap_or_default();
+    let menus = commands::menus(&recent, &themes, &current, session);
     GlobalState::global_mut(cx).set_app_menus(menus.into_iter().map(Menu::owned).collect());
-    cx.set_menus(commands::menus(&recent, &themes, &current));
+    cx.set_menus(commands::menus(&recent, &themes, &current, session));
     let windows = AppState::get(cx).windows.clone();
     for (_, view) in windows {
         if let Some(view) = view.upgrade() {
@@ -436,7 +445,8 @@ pub fn refresh_menus(cx: &mut App) {
 /// Switches the theme and stores the choice in Preferences.
 pub fn set_theme(id: &str, window: &mut Window, cx: &mut App) {
     let theme = select_theme(id, cx);
-    crate::theme::apply_ui(&theme, Some(window), cx);
+    let zoom = AppState::get(cx).prefs.appearance.zoom;
+    crate::theme::apply_ui(&theme, zoom, Some(window), cx);
     restyle_windows(cx);
 }
 
@@ -444,7 +454,8 @@ pub fn set_theme(id: &str, window: &mut Window, cx: &mut App) {
 /// same steps as [`set_theme`].
 pub fn switch_theme(id: &str, cx: &mut App) {
     let theme = select_theme(id, cx);
-    crate::theme::apply_ui(&theme, None, cx);
+    let zoom = AppState::get(cx).prefs.appearance.zoom;
+    crate::theme::apply_ui(&theme, zoom, None, cx);
     restyle_windows(cx);
 }
 
