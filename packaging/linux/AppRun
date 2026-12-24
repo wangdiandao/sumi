@@ -1,0 +1,4 @@
+#!/bin/sh
+# AppImage entry point: runs the bundled executable with the given paths.
+HERE="$(dirname "$(readlink -f "$0")")"
+exec "$HERE/usr/bin/sumi" "$@"

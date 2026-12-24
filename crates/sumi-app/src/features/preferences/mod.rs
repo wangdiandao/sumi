@@ -78,6 +78,11 @@ pub fn update(cx: &mut App, change: impl FnOnce(&mut Preferences)) {
 /// open documents and the status bar. The theme is switched by its own
 /// field; the interface language and window style wait for a restart.
 fn apply_live(before: &Preferences, after: &Preferences, cx: &mut App) {
+    if sumi_config::zoom::percent(before.appearance.zoom)
+        != sumi_config::zoom::percent(after.appearance.zoom)
+    {
+        cx.defer(crate::features::display::apply_zoom);
+    }
     let edit = crate::settings::edit_settings(before) != crate::settings::edit_settings(after);
     let status_bar = (before.appearance.show_status_bar != after.appearance.show_status_bar)
         .then_some(after.appearance.show_status_bar);

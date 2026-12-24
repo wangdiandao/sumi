@@ -12,6 +12,7 @@ mod keymap;
 mod migrate;
 pub mod prefs;
 mod store;
+pub mod zoom;
 
 pub use dirs::{APP_DIR_NAME, AppDirs};
 pub use front_matter::{FileSettings, app_key_prefix};

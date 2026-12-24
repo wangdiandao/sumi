@@ -68,7 +68,7 @@ impl Render for StatusBar {
         let mut bar = h_flex()
             .id("status-bar")
             .w_full()
-            .h(px(26.))
+            .h(crate::theme::ui_px(26.))
             .px_2()
             .justify_between()
             .text_xs()

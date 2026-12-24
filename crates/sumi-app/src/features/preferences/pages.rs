@@ -1042,11 +1042,18 @@ pub(crate) fn build_pages(
                             },
                             |p, v| p.appearance.font_size = v.parse().ok(),
                         ),
-                        number(
+                        str_choice(
                             "appearance.zoom",
-                            (57., 298.),
-                            |p| (f64::from(p.appearance.zoom) * 100.).round(),
-                            |p, v| p.appearance.zoom = (v / 100.) as f32,
+                            sumi_config::zoom::ZOOM_LEVELS
+                                .iter()
+                                .map(|n| (n.to_string(), format!("{n}%")))
+                                .collect(),
+                            |p| sumi_config::zoom::percent(p.appearance.zoom).to_string(),
+                            |p, v| {
+                                if let Ok(n) = v.parse() {
+                                    p.appearance.zoom = sumi_config::zoom::ratio(n);
+                                }
+                            },
                         ),
                         switch(
                             "appearance.ctrl_wheel_zoom",
