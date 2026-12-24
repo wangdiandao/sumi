@@ -49,6 +49,8 @@ This chapter and [Visual system, themes, and responsive rules](#visual-system-th
 
 > **Stack adaptation (A9):** In the Classic style the menu bar is drawn with gpui-component `AppMenuBar` below the native system title bar, with Alt mnemonics; when `autoHideMenuBar` is on it appears on Alt. macOS uses a native app menu built from the same command table. The Unibody custom-drawn title area uses gpui-component `TitleBar`. See [system architecture · A9](../architecture.md#a9).
 
+> **Stack adaptation (A26):** There is no always-on-top, so the "unpin" button is never shown. See [system architecture · A26](../architecture.md#a26).
+
 - In the Unibody style the title area sits to the right of the sidebar and above the body, and does not span the sidebar; the top of the sidebar reserves the same height so the sidebar tab area aligns with the bottom edge of the title area.
 - The title text is "file name - app name"; untitled documents show "Untitled"; when unsaved a marker is shown after the file name (`*` in the custom-drawn title area, `•` in the system title bar).
 - Double-clicking empty title-area space toggles maximize; dragging empty space moves the window. In full screen the title area is hidden and reappears when the pointer moves to the top.

@@ -106,6 +106,8 @@
 
 > **技术栈适配（[A19](../architecture.zh.md#a19)）**："视图→开发者工具"（Shift+F12）不再打开 Chromium DevTools，而是在启用调试时打开 GPUI 界面检查器（gpui-kit `inspector` 特性）；未启用调试时该项禁用。
 
+> **技术栈适配（[A26](../architecture.zh.md#a26)）**：不提供“视图 → 保持窗口在最前端”，“编辑 → 表情与符号”仅 macOS 提供；GPUI 没有相应 API
+
 macOS版使用原生菜单（含应用菜单和"窗口"菜单），快捷键以Command为Primary；其具体绑定按平台惯例映射。
 
 <a id="shortcut-notes"></a>
@@ -121,7 +123,7 @@ macOS版使用原生菜单（含应用菜单和"窗口"菜单），快捷键以C
 
 ### 2.4 自定义快捷键
 
-Windows/Linux：在高级配置`conf.user.json`的`keyBinding`对象中，以菜单项的英文显示文字为键、加速键字符串为值覆盖默认绑定（例：`"Always on Top": "Ctrl+Shift+P"`），重启生效；匹配时忽略助记符与省略号。少数非菜单动作（如Move Row Up、Auto Indent Selected Code、Paste as Plain Text）也可按其名称覆盖。不提供冲突检测对话框和快捷键导入导出。macOS通过系统"键盘→应用快捷键"按菜单标题设置。偏好设置"通用→自定义快捷键"只提供说明链接。
+Windows/Linux：在高级配置`conf.user.json`的`keyBinding`对象中，以菜单项的英文显示文字为键、加速键字符串为值覆盖默认绑定（例：`"Focus Mode": "Ctrl+Shift+P"`），重启生效；匹配时忽略助记符与省略号。少数非菜单动作（如Move Row Up、Auto Indent Selected Code、Paste as Plain Text）也可按其名称覆盖。不提供冲突检测对话框和快捷键导入导出。macOS通过系统"键盘→应用快捷键"按菜单标题设置。偏好设置"通用→自定义快捷键"只提供说明链接。
 
 > **技术栈适配（[A9](../architecture.zh.md#a9)）**：`keyBinding`覆盖写入 GPUI 按键绑定，并同步到自绘菜单栏与 macOS 原生菜单显示的加速键；键仍为英文菜单文字。
 

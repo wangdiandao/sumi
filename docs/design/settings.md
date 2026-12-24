@@ -106,6 +106,8 @@ In the Classic window style this is the system menu bar; in the Unibody style th
 
 > **Stack adaptation ([A19](../architecture.md#a19)):** "View → Developer Tools" (Shift+F12) no longer opens Chromium DevTools; when debugging is enabled it opens the GPUI interface inspector (gpui-kit `inspector` feature), and the item is disabled otherwise.
 
+> **Stack adaptation ([A26](../architecture.md#a26)):** "View → Always on Top" is not provided, and "Edit → Emoji & Symbols" is provided on macOS only; GPUI has no API for them
+
 The macOS version uses the native menu (including the application menu and the "Window" menu), with Command as Primary; its specific bindings are mapped by platform convention.
 
 <a id="shortcut-notes"></a>
@@ -121,7 +123,7 @@ The macOS version uses the native menu (including the application menu and the "
 
 ### 2.4 Custom shortcuts
 
-Windows/Linux: in the `keyBinding` object of the advanced configuration `conf.user.json`, the English display text of a menu item is the key and an accelerator string is the value, overriding the default binding (example: `"Always on Top": "Ctrl+Shift+P"`); takes effect after restart; mnemonics and ellipses are ignored when matching. A few non-menu actions (such as Move Row Up, Auto Indent Selected Code, Paste as Plain Text) can also be overridden by name. No conflict-detection dialog and no shortcut import/export are provided. On macOS, shortcuts are set by menu title through the system "Keyboard → App Shortcuts". Preferences "General → Custom Shortcuts" only provides a help link.
+Windows/Linux: in the `keyBinding` object of the advanced configuration `conf.user.json`, the English display text of a menu item is the key and an accelerator string is the value, overriding the default binding (example: `"Focus Mode": "Ctrl+Shift+P"`); takes effect after restart; mnemonics and ellipses are ignored when matching. A few non-menu actions (such as Move Row Up, Auto Indent Selected Code, Paste as Plain Text) can also be overridden by name. No conflict-detection dialog and no shortcut import/export are provided. On macOS, shortcuts are set by menu title through the system "Keyboard → App Shortcuts". Preferences "General → Custom Shortcuts" only provides a help link.
 
 > **Stack adaptation ([A9](../architecture.md#a9)):** `keyBinding` overrides are written to GPUI key bindings and reflected in the accelerators shown by the drawn menu bar and the macOS native menu; keys remain the English menu text.
 
