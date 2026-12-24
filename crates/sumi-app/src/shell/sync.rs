@@ -8,11 +8,18 @@
 use crate::shell::state::AppState;
 use crate::shell::window::SumiWindow;
 use gpui_kit::{AnyWindowHandle, App, Entity, EntityId};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// Debounce of the full-text compensation.
 pub const FULL_SYNC_DELAY: Duration = Duration::from_millis(500);
+
+/// `path` with symbolic links resolved, the form document paths have; the
+/// path itself when it cannot be resolved.
+pub fn canonical(path: &Path) -> PathBuf {
+    sumi_persist::FileSystem::canonicalize(&sumi_persist::StdFs, path)
+        .unwrap_or_else(|_| path.to_path_buf())
+}
 
 /// Whether two paths name the same file.
 pub fn same_file(a: &Path, b: &Path) -> bool {
