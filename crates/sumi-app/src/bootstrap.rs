@@ -94,13 +94,24 @@ pub fn run() -> ExitCode {
                 state.persistence =
                     std::sync::Arc::new(sumi_persist::Persistence::new().with_containers(support));
             }
+            state.system_dark = is_dark(cx.window_appearance());
+            state.select_theme();
             crate::theme::apply_ui(&state.theme, state.prefs.appearance.zoom, None, cx);
             cx.bind_keys(sumi_editor::bindings());
             let bindings = commands::bindings(&state.keymap, cx);
             cx.bind_keys(bindings);
             cx.set_global(state);
             refresh_menus(cx);
-            handle_launch(&request, cx);
+            if request.paths.is_empty() {
+                crate::features::startup::open(cx);
+            } else {
+                handle_launch(&request, cx);
+            }
+            cx.on_app_quit(|cx| {
+                crate::features::startup::quitting(cx);
+                async {}
+            })
+            .detach();
             cx.defer(offer_recovery);
             // The welcome page after the first installation
             // (`docs/design/product.md#welcome-page`).
@@ -236,15 +247,18 @@ pub fn handle_launch(req: &LaunchRequest, cx: &mut App) {
         })
         .detach();
     }
-    // Each folder opens as the workspace of a new window.
     for dir in folders {
-        open_untitled(cx);
-        let dir = dir.clone();
-        if let Some((_, view)) = AppState::get(cx).windows.last().cloned()
-            && let Some(view) = view.upgrade()
-        {
-            view.update(cx, |v, cx| v.open_folder(dir, cx));
-        }
+        open_folder_window(dir.clone(), cx);
+    }
+}
+
+/// Opens a folder as the workspace of a new window.
+pub fn open_folder_window(dir: std::path::PathBuf, cx: &mut App) {
+    open_untitled(cx);
+    if let Some((_, view)) = AppState::get(cx).windows.last().cloned()
+        && let Some(view) = view.upgrade()
+    {
+        view.update(cx, |v, cx| v.open_folder(dir, cx));
     }
 }
 
@@ -288,11 +302,16 @@ pub fn open_window(session: Session, cx: &mut App) {
 
 /// "File → New": a new window with a blank untitled document.
 pub fn open_untitled(cx: &mut App) {
-    let session = cx.update_global::<AppState, _>(|s, _| {
+    let session = untitled_session(cx);
+    open_window(session, cx);
+}
+
+/// A blank untitled document.
+pub fn untitled_session(cx: &mut App) -> Session {
+    cx.update_global::<AppState, _>(|s, _| {
         let id = s.next_document_id();
         Session::untitled(id, &s.prefs, crate::settings::edit_settings(&s.prefs))
-    });
-    open_window(session, cx);
+    })
 }
 
 /// The window showing `path`, if any.
@@ -452,35 +471,47 @@ pub fn refresh_menus(cx: &mut App) {
     }
 }
 
-/// Switches the theme and stores the choice in Preferences.
-pub fn set_theme(id: &str, window: &mut Window, cx: &mut App) {
-    let theme = select_theme(id, cx);
-    let zoom = AppState::get(cx).prefs.appearance.zoom;
-    crate::theme::apply_ui(&theme, zoom, Some(window), cx);
-    restyle_windows(cx);
+/// The Themes menu: stores the choice in Preferences and switches. While the
+/// separate dark theme is showing, the choice is the dark theme.
+pub fn set_theme(id: &str, cx: &mut App) {
+    let dark_showing = AppState::get(cx).uses_dark_theme();
+    crate::features::preferences::update(cx, |p| {
+        let appearance = &mut p.appearance;
+        if dark_showing {
+            appearance.dark_theme = id.to_owned();
+        } else {
+            appearance.theme = id.to_owned();
+        }
+    });
 }
 
-/// Switches the theme from outside a document window (Preferences): the
-/// same steps as [`set_theme`].
-pub fn switch_theme(id: &str, cx: &mut App) {
-    let theme = select_theme(id, cx);
-    let zoom = AppState::get(cx).prefs.appearance.zoom;
+/// Shows the theme the Preferences select, in the UI controls and every
+/// window.
+pub fn apply_current_theme(cx: &mut App) {
+    let (theme, zoom) = cx.update_global::<AppState, _>(|s, _| {
+        s.select_theme();
+        (s.theme.clone(), s.prefs.appearance.zoom)
+    });
     crate::theme::apply_ui(&theme, zoom, None, cx);
     restyle_windows(cx);
 }
 
-fn select_theme(id: &str, cx: &mut App) -> sumi_theme::Theme {
-    cx.update_global::<AppState, _>(|s, _| {
-        let resolved = match &s.dirs {
-            Some(dirs) => s.themes.load(&dirs.themes(), id),
-            None => s.themes.resolve(id, None, None),
-        };
-        s.theme_id = resolved.id.clone();
-        s.theme = resolved.theme.clone();
-        s.prefs.appearance.theme = resolved.id;
-        s.save_preferences();
-        resolved.theme
-    })
+/// The system switched between light and dark
+/// (`docs/design/interface.md#dark-mode`).
+pub fn system_appearance_changed(dark: bool, cx: &mut App) {
+    let before = AppState::get(cx).uses_dark_theme();
+    cx.global_mut::<AppState>().system_dark = dark;
+    if AppState::get(cx).uses_dark_theme() != before {
+        apply_current_theme(cx);
+    }
+}
+
+/// Whether a window appearance is dark.
+pub fn is_dark(appearance: WindowAppearance) -> bool {
+    matches!(
+        appearance,
+        WindowAppearance::Dark | WindowAppearance::VibrantDark
+    )
 }
 
 fn restyle_windows(cx: &mut App) {

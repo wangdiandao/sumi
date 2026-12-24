@@ -67,11 +67,16 @@ const FILE: &[&str] = &[
     "|recent",
     "file.quick_open",
     "-",
+    "file.reload",
     "file.save",
     "file.save_as",
-    "file.reload",
+    "file.move_to",
+    "file.save_all",
     "-",
     "file.properties",
+    "file.open_location",
+    "file.reveal_in_sidebar",
+    "file.delete",
     "-",
     "file.import",
     "|export",
@@ -83,7 +88,13 @@ const FILE: &[&str] = &[
 ];
 
 /// Fixed entries at the bottom of File → Export, after the profiles.
-const EXPORT_TAIL: &[&str] = &["file.export_last", "file.export_last_overwrite"];
+const EXPORT_TAIL: &[&str] = &[
+    "file.export_last",
+    "file.export_last_overwrite",
+    "file.export_settings",
+];
+/// First entry of File → Open Recent.
+const REOPEN: &str = "file.reopen_closed";
 const EDIT: &[&str] = &[
     "edit.undo",
     "edit.redo",
@@ -212,12 +223,16 @@ const VIEW: &[&str] = &[
     "view.typewriter_mode",
     "-",
     "view.status_bar",
+    "view.toolbar",
+    "view.word_count",
     "-",
     "view.fullscreen",
     "-",
     "view.actual_size",
     "view.zoom_in",
     "view.zoom_out",
+    "-",
+    "view.dev_tools",
 ];
 const HELP: &[&str] = &[
     "help.whats_new",
@@ -252,6 +267,9 @@ fn checked(id: &str, state: MenuState) -> bool {
         "view.read_only" => session.read_only,
         "view.focus_mode" => session.focus_mode,
         "view.typewriter_mode" => session.typewriter_mode,
+        "view.status_bar" => session.status_bar,
+        "view.toolbar" => session.toolbar,
+        "view.word_count" => session.word_count,
         _ => false,
     }
 }
@@ -277,7 +295,22 @@ fn mutates(id: &str) -> bool {
                 | "edit.line_ending_lf"
                 | "edit.final_newline"
                 | "edit.emoji"
+                | "file.move_to"
+                | "file.delete"
         )
+}
+
+/// Whether a command has nothing to act on in this state.
+fn unavailable(id: &str, session: SessionState) -> bool {
+    match id {
+        "file.move_to" | "file.open_location" | "file.reveal_in_sidebar" | "file.delete" => {
+            !session.has_file
+        }
+        // The word count is hidden in Source Code Mode.
+        "view.word_count" => session.source_mode,
+        "view.dev_tools" => !session.inspector,
+        _ => false,
+    }
 }
 
 /// Whether a command cannot run in this state.
@@ -288,6 +321,7 @@ pub fn disabled(id: &str, state: MenuState) -> bool {
         || id.starts_with("paragraph.")
         || matches!(id, "edit.copy_image" | "edit.refresh_math");
     (state.session.read_only && mutates(id))
+        || unavailable(id, state.session)
         || (state.session.source_mode && live_only)
         || match id {
             "table.insert" => false,
@@ -364,7 +398,12 @@ fn implemented() -> impl Iterator<Item = &'static str> {
         })
         .filter(|e| !e.starts_with('-') && !e.starts_with('|') && available(e))
         .chain(EXPORT_TAIL.iter().copied())
-        .chain(["edit.redo_alt"])
+        .chain([REOPEN, "edit.redo_alt"])
+}
+
+/// Whether this version has the command.
+pub fn is_implemented(id: &str) -> bool {
+    implemented().any(|c| c == id)
 }
 
 /// Converts a `Primary+Shift+N` accelerator to a GPUI keystroke.
@@ -442,6 +481,7 @@ fn unreachable_predicate() -> gpui_kit::KeyBindingContextPredicate {
     gpui_kit::KeyBindingContextPredicate::Identifier(sumi_editor::CONTEXT.into())
 }
 
+/// The menu text of a command.
 pub fn label(id: &str) -> String {
     t!(format!("cmd.{id}")).to_string()
 }
@@ -492,11 +532,17 @@ fn items(
                 state,
             ));
         } else if *e == "|recent" {
-            let mut sub: Vec<MenuItem> = recent
-                .iter()
-                .map(|p| MenuItem::action(p.display().to_string(), OpenRecent(p.clone())))
+            let mut sub: Vec<MenuItem> = action_for(REOPEN)
+                .map(|a| command_item(REOPEN, a, state))
+                .into_iter()
                 .collect();
-            if !sub.is_empty() {
+            sub.push(MenuItem::separator());
+            sub.extend(
+                recent
+                    .iter()
+                    .map(|p| MenuItem::action(p.display().to_string(), OpenRecent(p.clone()))),
+            );
+            if !recent.is_empty() {
                 sub.push(MenuItem::separator());
             }
             sub.push(MenuItem::action(
@@ -626,6 +672,27 @@ mod tests {
         let edit = items(EDIT, &[], &[], session.into());
         assert_eq!(find(&edit, "edit.copy"), Some((false, false)), "copy stays");
         assert_eq!(find(&edit, "edit.paste"), Some((false, true)));
+        // The document's file: nothing to act on while untitled, and locked
+        // in Read-Only Mode.
+        let file = |session: SessionState| items(FILE, &[], &[], session.into());
+        let untitled = file(SessionState::default());
+        assert_eq!(find(&untitled, "file.delete"), Some((false, true)));
+        assert_eq!(find(&untitled, "file.save_all"), Some((false, false)));
+        let saved = SessionState {
+            has_file: true,
+            ..SessionState::default()
+        };
+        assert_eq!(find(&file(saved), "file.delete"), Some((false, false)));
+        let locked = SessionState {
+            read_only: true,
+            ..saved
+        };
+        assert_eq!(find(&file(locked), "file.move_to"), Some((false, true)));
+        assert_eq!(
+            find(&file(locked), "file.open_location"),
+            Some((false, false))
+        );
+        assert_eq!(find(&view, "view.dev_tools"), Some((false, true)));
         let unlocked = items(FORMAT, &[], &[], SessionState::default().into());
         assert_eq!(find(&unlocked, "format.bold"), Some((false, false)));
     }

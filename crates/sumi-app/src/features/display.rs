@@ -6,6 +6,8 @@
 //! zoom level is the `appearance.zoom` preference.
 
 use crate::shell::state::AppState;
+use gpui_kit::component::Sizable as _;
+use gpui_kit::component::button::Button;
 use gpui_kit::*;
 use rust_i18n::t;
 use std::time::Duration;
@@ -27,6 +29,8 @@ impl Global for WheelZoom {}
 pub struct DisplayModes {
     editor: Entity<Editor>,
     state: SessionState,
+    /// The "keep in the middle" setting Typewriter Mode runs with.
+    keep_center: bool,
     indicator: Option<(u16, Task<()>)>,
 }
 
@@ -36,6 +40,7 @@ impl DisplayModes {
         Self {
             editor,
             state: SessionState::default(),
+            keep_center: true,
             indicator: None,
         }
     }
@@ -59,13 +64,16 @@ impl DisplayModes {
         self.indicator.as_ref().map(|(p, _)| *p)
     }
 
-    fn apply(&self, cx: &mut Context<'_, Self>) {
+    /// Applies the modes to the editor, with the current Preferences.
+    pub fn apply(&mut self, cx: &mut Context<'_, Self>) {
         let s = self.state;
         let keep_center = AppState::get(cx).prefs.editor.typewriter_keep_center;
+        let changed = keep_center != self.keep_center;
+        self.keep_center = keep_center;
         self.editor.update(cx, |e, cx| {
             e.set_read_only(s.read_only, cx);
             e.set_focus_mode(s.focus_mode, cx);
-            if e.typewriter_mode() != s.typewriter_mode {
+            if e.typewriter_mode() != s.typewriter_mode || (s.typewriter_mode && changed) {
                 e.set_typewriter_mode(s.typewriter_mode, keep_center, cx);
             }
         });
@@ -173,11 +181,59 @@ pub fn apply_zoom(cx: &mut App) {
 
 impl Render for DisplayModes {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        let Some(percent) = self.indicator() else {
-            return div().into_any_element();
-        };
+        // Covers the content viewport without taking its mouse events.
+        div()
+            .absolute()
+            .inset_0()
+            .children(self.indicator().map(|p| Self::render_indicator(p, cx)))
+            .children(self.render_exit_buttons(cx))
+    }
+}
+
+impl DisplayModes {
+    /// The commands of the buttons that turn off Focus and Typewriter Mode
+    /// (`docs/design/interface.md#typewriter-mode`), when the preference
+    /// shows them.
+    pub fn exit_buttons(&self, cx: &App) -> Vec<&'static str> {
+        if !AppState::get(cx).prefs.editor.show_mode_exit_button {
+            return Vec::new();
+        }
+        [
+            (self.state.focus_mode, "view.focus_mode"),
+            (self.state.typewriter_mode, "view.typewriter_mode"),
+        ]
+        .into_iter()
+        .filter_map(|(on, id)| on.then_some(id))
+        .collect()
+    }
+
+    fn render_exit_buttons(&self, cx: &mut Context<'_, Self>) -> Option<impl IntoElement + use<>> {
+        let buttons = self.exit_buttons(cx);
+        (!buttons.is_empty()).then(|| {
+            div()
+                .debug_selector(|| "mode-exit".to_owned())
+                .absolute()
+                .top(crate::theme::ui_px(12.))
+                .right(crate::theme::ui_px(20.))
+                .flex()
+                .flex_col()
+                .items_end()
+                .gap_1()
+                .children(buttons.into_iter().map(|id| {
+                    Button::new(id)
+                        .outline()
+                        .small()
+                        .label(t!(format!("exit.{id}")).to_string())
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.run(id, cx);
+                        }))
+                }))
+        })
+    }
+
+    /// Zoom indicator: centered at the top of the content viewport.
+    fn render_indicator(percent: u16, cx: &App) -> impl IntoElement + use<> {
         let theme = AppState::get(cx).theme.clone();
-        // Zoom indicator: centered at the top of the content viewport.
         div()
             .absolute()
             .top(crate::theme::ui_px(12.))
@@ -197,7 +253,6 @@ impl Render for DisplayModes {
                     .text_sm()
                     .child(t!("view.zoom_indicator", percent = percent).to_string()),
             )
-            .into_any_element()
     }
 }
 

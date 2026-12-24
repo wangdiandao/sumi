@@ -26,6 +26,7 @@
 //! The crate is headless: it never touches GPUI.
 
 mod bundle;
+mod closed;
 mod file_types;
 mod filter;
 mod fs_ops;
@@ -46,6 +47,7 @@ pub use bundle::{
     create_text_bundle, default_info, ensure_info, extract_textpack, find_body, repack_textpack,
     textpack_members,
 };
+pub use closed::ClosedFiles;
 pub use file_types::{
     ContainerKind, EntryKind, FILE_LIST_MAX_BYTES, FILE_TOO_LARGE_BYTES, MARKDOWN_EXTENSIONS,
     TEXTBUNDLE_EXTENSION, TEXTPACK_EXTENSION, classify_entry, container_kind,

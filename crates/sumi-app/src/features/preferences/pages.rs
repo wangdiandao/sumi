@@ -65,12 +65,12 @@ impl Page {
 }
 
 impl Item {
-    fn disabled(mut self, disabled: bool) -> Self {
+    pub(super) fn disabled(mut self, disabled: bool) -> Self {
         self.item = self.item.disabled(disabled);
         self
     }
 
-    fn description(mut self, text: impl Into<SharedString>) -> Self {
+    pub(super) fn description(mut self, text: impl Into<SharedString>) -> Self {
         self.item = self.item.description(text.into());
         self
     }
@@ -93,7 +93,7 @@ impl Item {
     }
 }
 
-fn label(key: &str) -> SharedString {
+pub(super) fn label(key: &str) -> SharedString {
     t!(format!("prefs.{key}")).to_string().into()
 }
 
@@ -244,7 +244,7 @@ fn button(key: &'static str, action: fn(&mut Window, &mut App)) -> Item {
     .keywords(keywords)
 }
 
-fn group(key: &'static str, items: Vec<Item>) -> Group {
+pub(super) fn group(key: &'static str, items: Vec<Item>) -> Group {
     Group { key, items }
 }
 
@@ -546,17 +546,22 @@ pub(crate) fn build_pages(
                             |p| p.file.file_library_mode,
                             |p, v| p.file.file_library_mode = v,
                         ),
-                        input(
+                        // Splitting drops a trailing ";", so the text stays
+                        // as typed while it is edited.
+                        super::text_field::text_item(
                             "files.custom_globs",
-                            |p| p.file.custom_globs.join("; "),
-                            |p, v| {
-                                p.file.custom_globs = v
-                                    .split(';')
-                                    .map(str::trim)
-                                    .filter(|s| !s.is_empty())
-                                    .map(str::to_owned)
-                                    .collect();
-                            },
+                            "custom-globs".to_owned(),
+                            Rc::new(|cx| prefs(cx).file.custom_globs.join("; ")),
+                            Rc::new(|v, cx| {
+                                super::update(cx, |p| {
+                                    p.file.custom_globs = v
+                                        .split(';')
+                                        .map(str::trim)
+                                        .filter(|s| !s.is_empty())
+                                        .map(str::to_owned)
+                                        .collect();
+                                });
+                            }),
                         )
                         .description(t!("prefs.files.custom_globs.hint").to_string())
                         .disabled(!custom_globs),
@@ -1012,6 +1017,7 @@ pub(crate) fn build_pages(
                 ),
             ],
         },
+        super::export::page(p, &themes, cx),
         Page {
             key: "appearance",
             restart_note: false,
@@ -1199,7 +1205,7 @@ fn theme_choice(themes: &[(String, String)]) -> Item {
     let field = SettingField::dropdown(
         options,
         |cx| prefs(cx).appearance.theme.clone().into(),
-        |id: SharedString, cx| crate::bootstrap::switch_theme(&id, cx),
+        |id: SharedString, cx| super::update(cx, |p| p.appearance.theme = id.to_string()),
     )
     .default_value(SharedString::from(sumi_config::DEFAULT_THEME));
     Item {
